@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="tr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <title>Jarvis · Ses Örnekleri</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        font-family: "Segoe UI", system-ui, sans-serif;
+        background: #080d14;
+        color: #e8f0f7;
+      }
+      body {
+        max-width: 980px;
+        margin: 0 auto;
+        padding: 36px 20px 56px;
+      }
+      header {
+        margin-bottom: 28px;
+        border-bottom: 1px solid #263746;
+        padding-bottom: 22px;
+      }
+      h1 {
+        margin: 0 0 8px;
+        color: #7dd3fc;
+        font-size: clamp(1.6rem, 5vw, 2.3rem);
+        letter-spacing: 0.02em;
+      }
+      .intro, .notice {
+        color: #a9bac8;
+        line-height: 1.55;
+      }
+      .sentence {
+        margin-top: 14px;
+        color: #e2e8f0;
+        font-style: italic;
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+        gap: 12px;
+      }
+      article {
+        border: 1px solid #263746;
+        border-radius: 12px;
+        padding: 16px;
+        background: linear-gradient(145deg, #111c27, #0b121a);
+      }
+      h2 {
+        margin: 0;
+        font-size: 1rem;
+      }
+      .voice {
+        margin: 6px 0 12px;
+        color: #8da2b4;
+        font-size: 0.9rem;
+      }
+      audio {
+        display: block;
+        width: 100%;
+        height: 40px;
+      }
+      .notice {
+        margin-top: 22px;
+        padding: 12px 14px;
+        border-left: 3px solid #38bdf8;
+        background: #0c1721;
+        font-size: 0.92rem;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>Jarvis · Ses Örnekleri</h1>
+      <p class="intro">
+        On beş profili aynı cümleyle karşılaştır. Beğendiğin numarayı daha sonra
+        Jarvis ayarlarına ekleyebilirim.
+      </p>
+      <p class="sentence">
+        “Günaydın efendim. Işıklar, ölçümler ve bütün sistemler hazır.
+        Bugün size nasıl yardımcı olabilirim?”
+      </p>
+    </header>
+    <main class="grid" aria-label="Ses profilleri">
+      <article><h2>Örnek 1</h2><p class="voice">M1 · Doğal</p><audio controls preload="none" src="./örnek-1.wav"></audio></article>
+      <article><h2>Örnek 2</h2><p class="voice">M2 · Doğal</p><audio controls preload="none" src="./örnek-2.wav"></audio></article>
+      <article><h2>Örnek 3</h2><p class="voice">M3 · Doğal</p><audio controls preload="none" src="./örnek-3.wav"></audio></article>
+      <article><h2>Örnek 4</h2><p class="voice">M4 · Doğal</p><audio controls preload="none" src="./örnek-4.wav"></audio></article>
+      <article><h2>Örnek 5</h2><p class="voice">M5 · Doğal</p><audio controls preload="none" src="./örnek-5.wav"></audio></article>
+      <article><h2>Örnek 6</h2><p class="voice">M1 · Biraz tok</p><audio controls preload="none" src="./örnek-6.wav"></audio></article>
+      <article><h2>Örnek 7</h2><p class="voice">M2 · Biraz tok</p><audio controls preload="none" src="./örnek-7.wav"></audio></article>
+      <article><h2>Örnek 8</h2><p class="voice">M3 · Biraz tok</p><audio controls preload="none" src="./örnek-8.wav"></audio></article>
+      <article><h2>Örnek 9</h2><p class="voice">M4 · Biraz tok</p><audio controls preload="none" src="./örnek-9.wav"></audio></article>
+      <article><h2>Örnek 10</h2><p class="voice">M5 · Biraz tok</p><audio controls preload="none" src="./örnek-10.wav"></audio></article>
+      <article><h2>Örnek 11</h2><p class="voice">M1 · Daha tok</p><audio controls preload="none" src="./örnek-11.wav"></audio></article>
+      <article><h2>Örnek 12</h2><p class="voice">M2 · Daha tok</p><audio controls preload="none" src="./örnek-12.wav"></audio></article>
+      <article><h2>Örnek 13</h2><p class="voice">M3 · Daha tok</p><audio controls preload="none" src="./örnek-13.wav"></audio></article>
+      <article><h2>Örnek 14</h2><p class="voice">M4 · Daha tok</p><audio controls preload="none" src="./örnek-14.wav"></audio></article>
+      <article><h2>Örnek 15</h2><p class="voice">M5 · Daha tok</p><audio controls preload="none" src="./örnek-15.wav"></audio></article>
+    </main>
+    <p class="notice">
+      Not: Bunlar beş temel erkek sesinin üç hafif perde ayarıdır; birbirinden
+      tamamen farklı on beş konuşmacı değildir. Son seçiminde örnek numarasını
+      söylemen yeterli.
+    </p>
+    <script>
+      document.querySelectorAll("audio").forEach((current) => {
+        current.addEventListener("play", () => {
+          document.querySelectorAll("audio").forEach((other) => {
+            if (other !== current) other.pause();
+          });
+        });
+      });
+    </script>
+  </body>
+</html>

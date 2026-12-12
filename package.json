@@ -1,0 +1,29 @@
+{
+  "name": "jarvis",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "setup": "npm --prefix server install && npm --prefix web install && node -e \"const fs=require('fs');if(!fs.existsSync('server/.env'))fs.copyFileSync('server/.env.example','server/.env')\"",
+    "dev": "node scripts/dev.mjs",
+    "dev:web": "node scripts/dev.mjs --web",
+    "build": "npm --prefix web run build",
+    "start": "npm run build && node scripts/start.mjs",
+    "test": "npm --prefix server run test",
+    "test:env": "npm --prefix server run test:env",
+    "test:beyin": "npm --prefix server run -s test:beyin && npm --prefix server run -s test:beyin-sync",
+    "test:dil": "npm --prefix server run -s test:dil",
+    "models": "npm --prefix server run models",
+    "voices": "npm --prefix server run voices",
+    "el-modeli": "node scripts/el-modeli.mjs",
+    "test:kitap": "server/node_modules/.bin/tsx web/src/lib/bookCommands.test.ts && npm --prefix server run -s test:kitaplik",
+    "test:haber": "npm --prefix server run -s test:haber && server/node_modules/.bin/tsx web/src/hands/news/commands.test.ts && server/node_modules/.bin/tsx web/src/hands/news/gestures.test.ts",
+    "test:uzay": "server/node_modules/.bin/tsx web/src/hands/space/commands.test.ts && npm run -s test:lab",
+    "test:lab": "server/node_modules/.bin/tsx web/src/hands/space/physics.test.ts && server/node_modules/.bin/tsx web/src/hands/space/life.test.ts && server/node_modules/.bin/tsx web/src/hands/space/extra/moonHole.test.ts",
+    "test:gok": "server/node_modules/.bin/tsx web/src/sky/sky.test.ts && server/node_modules/.bin/tsx server/src/gok-test.ts",
+    "test:bekci": "npm --prefix server run -s test:bekci",
+    "test:ultron": "npm --prefix server run -s test:ultron && node server/node_modules/tsx/dist/cli.mjs web/src/ultron/ultron.test.ts",
+    "test:uyan": "npm --prefix server exec -- tsx web/src/lib/wakePhrase.test.ts",
+    "ultron:kayit": "npm --prefix server run -s ultron:kayit --",
+    "ultron:sinirlar": "node scripts/ultron-sinirlar.mjs"
+  }
+}

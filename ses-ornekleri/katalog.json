@@ -1,0 +1,128 @@
+{
+  "engine": "Supertonic 3 · yerel / çevrimdışı",
+  "language": "tr",
+  "sampleText": "Günaydın efendim. Işıklar, ölçümler ve bütün sistemler hazır. Bugün size nasıl yardımcı olabilirim?",
+  "note": "15 dinleme profili: 5 erkek temel ses × 3 hafif perde seviyesi. Bunlar 15 ayrı konuşmacı kimliği değildir.",
+  "samples": [
+    {
+      "id": "örnek-1",
+      "file": "örnek-1.wav",
+      "modelVoice": "M1",
+      "pitchRatio": 1.0,
+      "speed": 1.0,
+      "tone": "Doğal"
+    },
+    {
+      "id": "örnek-2",
+      "file": "örnek-2.wav",
+      "modelVoice": "M2",
+      "pitchRatio": 1.0,
+      "speed": 1.0,
+      "tone": "Doğal"
+    },
+    {
+      "id": "örnek-3",
+      "file": "örnek-3.wav",
+      "modelVoice": "M3",
+      "pitchRatio": 1.0,
+      "speed": 1.0,
+      "tone": "Doğal"
+    },
+    {
+      "id": "örnek-4",
+      "file": "örnek-4.wav",
+      "modelVoice": "M4",
+      "pitchRatio": 1.0,
+      "speed": 1.0,
+      "tone": "Doğal"
+    },
+    {
+      "id": "örnek-5",
+      "file": "örnek-5.wav",
+      "modelVoice": "M5",
+      "pitchRatio": 1.0,
+      "speed": 1.0,
+      "tone": "Doğal"
+    },
+    {
+      "id": "örnek-6",
+      "file": "örnek-6.wav",
+      "modelVoice": "M1",
+      "pitchRatio": 0.98,
+      "speed": 1.0,
+      "tone": "Biraz tok"
+    },
+    {
+      "id": "örnek-7",
+      "file": "örnek-7.wav",
+      "modelVoice": "M2",
+      "pitchRatio": 0.98,
+      "speed": 1.0,
+      "tone": "Biraz tok"
+    },
+    {
+      "id": "örnek-8",
+      "file": "örnek-8.wav",
+      "modelVoice": "M3",
+      "pitchRatio": 0.98,
+      "speed": 1.0,
+      "tone": "Biraz tok"
+    },
+    {
+      "id": "örnek-9",
+      "file": "örnek-9.wav",
+      "modelVoice": "M4",
+      "pitchRatio": 0.98,
+      "speed": 1.0,
+      "tone": "Biraz tok"
+    },
+    {
+      "id": "örnek-10",
+      "file": "örnek-10.wav",
+      "modelVoice": "M5",
+      "pitchRatio": 0.98,
+      "speed": 1.0,
+      "tone": "Biraz tok"
+    },
+    {
+      "id": "örnek-11",
+      "file": "örnek-11.wav",
+      "modelVoice": "M1",
+      "pitchRatio": 0.96,
+      "speed": 1.0,
+      "tone": "Daha tok"
+    },
+    {
+      "id": "örnek-12",
+      "file": "örnek-12.wav",
+      "modelVoice": "M2",
+      "pitchRatio": 0.96,
+      "speed": 1.0,
+      "tone": "Daha tok"
+    },
+    {
+      "id": "örnek-13",
+      "file": "örnek-13.wav",
+      "modelVoice": "M3",
+      "pitchRatio": 0.96,
+      "speed": 1.0,
+      "tone": "Daha tok"
+    },
+    {
+      "id": "örnek-14",
+      "file": "örnek-14.wav",
+      "modelVoice": "M4",
+      "pitchRatio": 0.96,
+      "speed": 1.0,
+      "tone": "Daha tok"
+    },
+    {
+      "id": "örnek-15",
+      "file": "örnek-15.wav",
+      "modelVoice": "M5",
+      "pitchRatio": 0.96,
+      "speed": 1.0,
+      "tone": "Daha tok"
+    }
+  ]
+}
