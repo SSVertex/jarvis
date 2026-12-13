@@ -2,7 +2,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { Router } from 'express';
 import { envDegerleriYaz, envDegerleriOku, envDosyaYolu } from './envFile.js';
-import { beyinEnvdenEsitle, beyinSifirla, beyinYukle } from './routellm.js';
+import { beyinEnvdenEsitle, beyinSifirla, beyinYukle, envAyari } from './routellm.js';
+import { beyinCereziYaz } from './beyinCerezi.js';
+import { reqKullanici } from './kullanici.js';
 
 type FieldType = 'text' | 'number' | 'multiline' | 'boolean';
 interface Field {
@@ -178,21 +180,35 @@ export function envSettingsRouter(secenek?: { beyinDegisti?: () => void }) {
     try {
       const onceki: Record<string, string | undefined> = { ...process.env };
       envDegerleriYaz(updates, file);
+      // Yazma sessizce kaybolmasın: dosyadan geri okuyup doğrula.
+      const yazilan = envDegerleriOku(file);
+      const eksik = Object.keys(updates).filter(key => (yazilan[key] ?? '') !== updates[key]);
+      if (eksik.length) throw new Error(`Ayarlar dosyaya yazılamadı: ${eksik.join(', ')}`);
       // Beyinle ilgili bir ayar değiştiyse beyin.json da aynı hale gelir: iki dosya çelişmez.
       const beyinDegisti = Object.keys(updates).some(key => BEYIN_ANAHTARLARI.has(key) && (updates[key] ?? '') !== (onceki[key] ?? ''));
       if (beyinDegisti) {
         const anahtarSilindi = ['AI_API_KEY', 'ABACUS_API_KEY'].some(key => key in updates && !(updates[key] ?? '').trim());
         if (!beyinEnvdenEsitle() && anahtarSilindi) beyinSifirla(); // anahtar silindi: kayıtlı ayar kalmasın
         else if (!anahtarSilindi) beyinYukle();
+        // Vercel'de /tmp örnek başına: anahtarı çereze de yaz (null → çerezi sil).
+        if (process.env.VERCEL) beyinCereziYaz(res, reqKullanici(req), envAyari());
         secenek?.beyinDegisti?.();
       }
       const marker = process.env.JARVIS_RESTART_FILE || path.join(path.dirname(file), 'restart.request');
       fs.mkdirSync(path.dirname(marker), { recursive: true });
       fs.writeFileSync(marker, new Date().toISOString(), 'utf8');
-      res.json({ ok: true, restartManaged: !!process.env.JARVIS_RESTART_FILE });
+      res.json({
+        ok: true,
+        restartManaged: !!process.env.JARVIS_RESTART_FILE,
+        kalici: process.env.VERCEL ? false : true,
+        uyari: process.env.VERCEL
+          ? 'Anahtarlar /tmp/jarvis-data/.env içine yazıldı. Vercel sunucu örneği değişirse bu dosya kaybolabilir; anahtarı Beyin ekranından yeniden kaydedin.'
+          : undefined,
+      });
     } catch (error) {
       console.error('[ayarlar] .env yazılamadı:', error);
-      res.status(500).json({ error: '.env dosyasına yazılamadı. Klasör yazma izinlerini denetleyin.' });
+      const neden = error instanceof Error ? error.message : String(error);
+      res.status(500).json({ error: `.env dosyasına yazılamadı: ${neden}` });
     }
   });
   return router;

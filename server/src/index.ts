@@ -9,10 +9,11 @@ import { runJarvis } from './agent.js';
 import { BRIEF_OPENING, BRIEF_TRIGGER } from './brief.js';
 import { buildDashboard } from './dashboard.js';
 import { IMG_DIR } from './imagegen.js';
-import { aktifChatModel, aktifKaynak, aktifMock, aktifProvider, beyinBaglamiyla, CHAT_MODEL, KAYNAK, MOCK, PROVIDER, VISION_MODEL } from './routellm.js';
+import { aktifChatModel, aktifKaynak, aktifMock, aktifProvider, beyinBaglamiyla, CHAT_MODEL, KAYNAK, MOCK, PROVIDER, RouteLLMError, VISION_MODEL } from './routellm.js';
 import { aktifKullanici, ayarKaydet, ayarYukle, kullaniciylaCalistir, kullaniciMiddleware, reqKullanici, type KullaniciAyarlari } from './kullanici.js';
 import { hitapDuzelt, sttVar, transcribe, STT_MODEL } from './stt.js';
-import { beyinRouter } from './beyin.js';
+import { beyinRouter, hataCumlesi } from './beyin.js';
+import { beyinCereziOku } from './beyinCerezi.js';
 import { gokNote, gokRouter, initGok, setGokRequest, type GokBaglam } from './gok.js';
 import { bekciRouter, initBekci } from './bekci/index.js';
 import { initUltron, ultronRouter } from './ultron/index.js';
@@ -168,8 +169,11 @@ app.disable('x-powered-by');
 app.use(kullaniciMiddleware);
 // Kullanici beyni: kullanicinin kaydettigi anahtar varsa onu, yoksa sunucu .env beynini kullanir.
 app.use((req, _res, next) => {
-  const a = ayarYukle(reqKullanici(req));
-  beyinBaglamiyla(a.beyin, a.beyin ? 'dosya' : 'env', () => next());
+  const id = reqKullanici(req);
+  const a = ayarYukle(id);
+  // Vercel'de /tmp örnek başına: kayıtlı ayar yoksa şifreli çerezdeki beyin kullanılır.
+  const beyin = a.beyin ?? beyinCereziOku(req, id);
+  beyinBaglamiyla(beyin, beyin ? 'dosya' : 'env', () => next());
 });
 app.use(express.json({ limit: '12mb' })); // fotoğraf (istemci ~1280 px JPEG'e küçültür)
 
@@ -501,8 +505,14 @@ app.post('/api/chat', async (req, res) => {
     res.json({ ok: true, scenes: total });
   } catch (e: any) {
     console.error(e);
-    broadcast({ type: 'error', error: String(e?.message || e), origin: client });
-    res.status(500).json({ error: String(e?.message || e) });
+    // Teknik hatayı gizleme; kullanıcıya gerçek nedeni söyle (anahtar, kota, model, ağ).
+    const mesaj = e instanceof RouteLLMError
+      ? hataCumlesi(e.status, e.body, aktifChatModel())
+      : /fetch failed|network|abort|timeout|ETIMEDOUT/i.test(String(e?.message || e))
+        ? hataCumlesi(null)
+        : String(e?.message || e);
+    broadcast({ type: 'error', error: mesaj, origin: client });
+    res.status(502).json({ error: mesaj });
   } finally {
     busy = false;
     setLabRequest(null);

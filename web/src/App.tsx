@@ -931,7 +931,7 @@ export default function App() {
       console.info(`[zaman] ilk ses çalmaya başladı · ${Math.round(ms)} ms`);
       metric('ilk ses çalmaya başladı', ms);
     };
-    voice.onFallback = reason => flash(`Ses alınamadı (${reason}). Başka sese geçilmedi.`);
+    voice.onFallback = reason => flash(`Ses alınamadı: ${reason}.`);
   }, []);
 
   // ---- Gönderme ----
@@ -1550,6 +1550,9 @@ export default function App() {
   const chooseVoice = async (sel: VoiceSel, label: string) => {
     try {
       await saveSettings({ voice: sel });
+      // SSE gecikse bile seçim hemen görünsün ve sıradaki cümle yeni sesle okunsun.
+      setVoiceSel(sel);
+      voice.rate = sel.speed;
       flash(`Seslendiren: ${label} · tüm cihazlarda güncellendi`);
     } catch (e: any) {
       flash(e.message);

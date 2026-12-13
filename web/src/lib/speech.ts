@@ -56,7 +56,18 @@ class VoiceEngine {
   browserVoices(): SpeechSynthesisVoice[] {
     if (!('speechSynthesis' in window)) return [];
     const prefix = languageInfo(this.language).locale.toLowerCase().split('-')[0];
-    return speechSynthesis.getVoices().filter(v => v.lang.toLowerCase().startsWith(prefix));
+    // Gerçek cihaz sesleri (localService) önce gelsin; ağ sesleri yedekte kalsın.
+    return speechSynthesis.getVoices()
+      .filter(v => v.lang.toLowerCase().startsWith(prefix))
+      .sort((a, b) => Number(b.localService) - Number(a.localService) || a.name.localeCompare(b.name));
+  }
+
+  /** Ses kimliğinden cihaz sesi ipucu: sample-11 → 'sample-11'; tarayıcı sesi → adı. */
+  private tipOf(v?: VoiceSel): string | undefined {
+    if (!v) return undefined;
+    if (v.model === 'browser') return v.voice;
+    if (v.model.startsWith('supertonic-')) return v.voice;
+    return undefined;
   }
 
   setLanguage(language: Language) { this.language = normalizeLanguage(language); }
@@ -288,9 +299,15 @@ class VoiceEngine {
       // Bu cevabın kalanı da tarayıcı sesiyle okunur (sesler karışmasın).
       this.replyBrowser = true;
       this.onFallback?.('seçili ses alınamadı; tarayıcı sesine geçildi');
-      return this.speakBrowser(text);
+      return this.speakBrowser(text, this.tipOf(v));
     }
-    return this.speakBrowser(text);
+    return this.speakBrowser(text, this.tipOf(v));
+  }
+
+  /** Sunucuya hiç gitmeden cihaz sesiyle konuş (Ultron ve sunucusuz ortamlar). */
+  speakDevice(text: string, tip?: string): Promise<void> {
+    this.stop();
+    return this.speakBrowser(text, tip);
   }
 
   private speakBrowser(text: string, tip?: string): Promise<void> {
@@ -302,13 +319,23 @@ class VoiceEngine {
       const chosen = this.browserVoiceName ? voices.find(v => v.name === this.browserVoiceName) : undefined;
       const kadin = tip === 'tr-kadin';
       const ultron = tip === 'ultron';
+      // sample-01…15: ses-örnekleri profili → cihazdaki 5 temel ses × 3 perde.
+      const sample = /^sample-(0?[1-9]|1[0-5])$/.exec(tip ?? '');
+      const no = sample ? Number(sample[1]) : 0;
+      const grup = no ? Math.floor((no - 1) / 5) : 0; // 0 doğal · 1 tok · 2 daha tok
+      const cihaz = voices.filter(v => v.localService);
+      const havuz = cihaz.length >= 5 ? cihaz : voices;
       const preferred = kadin
         ? voices.find(v => /yelda|filiz|seda|female|kadın/i.test(v.name) && v.name !== this.browserVoiceName) || voices.find(v => v.name !== chosen?.name) || voices[0]
-        : chosen || voices.find(v => ultron ? /male|erkek|tolga|david|mark|george/i.test(v.name) : /google|premium|enhanced/i.test(v.name)) || voices[0];
+        : ultron
+          ? voices.find(v => /male|erkek|tolga|david|mark|george/i.test(v.name)) || chosen || voices[0]
+          : sample
+            ? havuz[(no - 1) % havuz.length] || chosen || voices[0]
+            : chosen || voices.find(v => /google|premium|enhanced/i.test(v.name)) || voices[0];
       if (preferred) u.voice = preferred;
       u.rate = ultron ? 1.1 : this.rate;
       u.onstart = () => this.onPlay?.();
-      u.pitch = kadin ? 1.12 : ultron ? 0.72 : 0.95;
+      u.pitch = kadin ? 1.12 : ultron ? 0.72 : sample ? [1, 0.98, 0.96][grup] : 0.95;
       const done = () => { this.speakingBrowser = false; resolve(); };
       u.onend = done;
       u.onerror = done;
@@ -320,10 +347,9 @@ class VoiceEngine {
     });
   }
 
-  /** Local browser-voice fallback for Ultron when its configured server TTS is unavailable. */
+  /** Ultron'un cihaz sesi: sunucu sesi yoksa derin perde + yavaş hız ile konuşur. */
   speakUltron(text: string): Promise<void> {
-    this.stop();
-    return this.speakBrowser(text, 'ultron');
+    return this.speakDevice(text, 'ultron');
   }
 
   private gen = 0;

@@ -103,6 +103,7 @@ export function BeyinKurulum({ ilk, onClose, flash }: { ilk: boolean; onClose: (
           </p>
         )}
         {!d && !hata && <p className="muted small">yükleniyor…</p>}
+        {d?.uyari && <p className="bk-err">{d.uyari}</p>}
 
         {d && (
           <>

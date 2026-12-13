@@ -18,18 +18,40 @@ export const FONT = "'Rajdhani', 'Orbitron', ui-monospace, Menlo, monospace";
 /** Önizleme çekimi: ?ultron-karart=0.6 → uygulama arayüzü sahne boyunca daha görünür kalır (yalnız önizlemede) */
 const KARART_CARPAN = Math.min(1, Math.max(0, Number(new URLSearchParams(location.search).get('ultron-karart') ?? 1)));
 
+/** Sunucusuz ortam (Vercel) için kayıtlı replik sesleri: web/public/ultron/manifest.json → id: dosya. */
+let kayitManifesti: Promise<Record<string, string>> | null = null;
+function kayitDosyasi(id: string): Promise<string | null> {
+  kayitManifesti ??= fetch('/ultron/manifest.json', { cache: 'force-cache' })
+    .then(r => (r.ok ? r.json() : {}))
+    .catch(() => ({}));
+  return kayitManifesti.then(m => m[id] ?? null);
+}
+
+async function kayitliSes(ctx: BaseAudioContext, id: string): Promise<AudioBuffer | null> {
+  const dosya = await kayitDosyasi(id);
+  if (!dosya) return null;
+  try {
+    const r = await fetch(`/ultron/${encodeURIComponent(dosya)}`);
+    if (!r.ok) return null;
+    return await ctx.decodeAudioData(await r.arrayBuffer());
+  } catch { return null; }
+}
+
 /** Sahneyi hazırla: metin, zaman çizelgesi, sesler (çözülmüş ve kırpılmış), plan */
 export async function sahneHazirla(ctx: BaseAudioContext, finalZorla?: 'A' | 'B') {
   const [dur, s] = await Promise.all([ultronDurum(), sahneAl()]);
   const final = finalZorla ?? dur.final;
   const kaynaklar: Record<string, Kaynak> = {};
+  const eksik = new Set<string>();
   await Promise.all(s.satirlar.filter(x => !x.final || x.final === final).map(async x => {
-    if (!x.ses) return;
-    try { const b = await sesCoz(ctx, x.ses); if (b) kaynaklar[x.id] = kirp(b); } catch { /* ses yok: tahmini süre + altyazı */ }
+    // 1) Sunucunun ürettiği ses  2) depodaki kayıtlı replik  3) cihaz sesi (aşağıda)
+    try { if (x.ses) { const b = await sesCoz(ctx, x.ses); if (b) { kaynaklar[x.id] = kirp(b); return; } } } catch { /* yedeğe geç */ }
+    try { const b = await kayitliSes(ctx, x.id); if (b) { kaynaklar[x.id] = kirp(b); return; } } catch { /* yedeğe geç */ }
+    eksik.add(x.id);
   }));
   const sureler = Object.fromEntries(s.satirlar.filter(x => kaynaklar[x.id]).map(x => [x.id, sahneSuresi(kaynaklar[x.id], x.kim, x.ton)]));
   const plan = planKur(s.satirlar, s.zaman, sureler, final);
-  return { dur, ayar: s.ayar, plan, kaynaklar, sesli: new Set(Object.keys(kaynaklar)) };
+  return { dur, ayar: s.ayar, plan, kaynaklar, eksik, sesli: new Set(Object.keys(kaynaklar)) };
 }
 
 export default function SavasModu({ onBitti, final: finalZorla, onizleme }: { onBitti(s: SavasSonu): void; final?: 'A' | 'B'; onizleme?: number | null }) {
@@ -78,7 +100,7 @@ export default function SavasModu({ onBitti, final: finalZorla, onizleme }: { on
       let h: Awaited<ReturnType<typeof sahneHazirla>>;
       try { h = await sahneHazirla(ctx, finalZorla); } catch (e) { if (canli) { setHazir('hata'); setHata((e as Error).message); } return; }
       if (!canli) return;
-      const { plan, ayar, kaynaklar } = h;
+      const { plan, ayar, kaynaklar, eksik } = h;
 
       // Görüntü
       const gl = glRef.current!, hud = hudRef.current!;
@@ -171,6 +193,9 @@ export default function SavasModu({ onBitti, final: finalZorla, onizleme }: { on
       // Kare döngüsü: zaman = ses saati; kalite otomatik düşer
       const fps: number[] = [];
       let son = performance.now(), dusuk = false, dinlemeBasladi = false;
+      // Sunucu sesi ve kayıt yoksa (ör. kişiye özel u12) replik cihazın sesiyle okunur.
+      const eksikReplikler = plan.replikler.filter(r => eksik.has(r.id));
+      const okunan = new Set<string>();
       const kare = () => {
         if (!canli) return;
         const simdi = performance.now();
@@ -185,6 +210,12 @@ export default function SavasModu({ onBitti, final: finalZorla, onizleme }: { on
           d.t = ctx.currentTime - t0; // durum sabit, titreşimler canlı
           if (!dinlemeBasladi) { dinlemeBasladi = true; dinle(); }
         } else d = durum(plan, t);
+        for (const r of eksikReplikler) {
+          if (okunan.has(r.id) || t < r.bas || t > r.bas + 0.6) continue;
+          okunan.add(r.id);
+          if (r.kim === 'ultron') void voice.speakUltron(r.metin);
+          else void voice.speakDevice(r.metin);
+        }
         sahne!.render(d);
         uygula(d, hedef!);
         hudCiz(g, d, { w: window.innerWidth, h: window.innerHeight, olcek, font: FONT, kayit: false, kutular: kutu, altyazi: !!d.altyazi && !h.sesli.has(plan.replikler.find(r => d.t >= r.bas && d.t < r.bas + r.sure)?.id ?? ''), parola: { metin: h.dur.parola, yazilan, dinliyor } });

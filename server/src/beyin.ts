@@ -9,6 +9,7 @@ import {
   beyinDosyasi, beyinEnvYaz, beyinKaydet, beyinSifirla, yetki, type BeyinAyari,
 } from './routellm.js';
 import { aktifKullanici, ayarKaydet, ayarYukle, reqKullanici } from './kullanici.js';
+import { beyinCereziSil, beyinCereziYaz } from './beyinCerezi.js';
 
 const ROLLER: Rol[] = ['chat', 'vision', 'stt', 'tts'];
 
@@ -32,6 +33,10 @@ export function beyinDurumu() {
     },
     // Kurulum ekranı: kullanıcı henüz beyin kaydetmediyse (ve sunucuda varsayılan yoksa) gösterilir
     kurulumGerekli: aktifKaynak() === 'yok',
+    // Vercel'de anahtarın örnekler arasında kalması SERVER_SECRET'e bağlı: kullanıcıya açıkça söyle.
+    uyari: process.env.VERCEL && !process.env.SERVER_SECRET
+      ? 'SERVER_SECRET ayarlanmadı: anahtar yalnızca bu sunucu örneğinde kalır. Vercel ortam değişkenlerine SERVER_SECRET ekleyin.'
+      : undefined,
   };
 }
 
@@ -121,11 +126,23 @@ export function beyinRouter(o: { degisti: () => void }) {
     const cfg = istektenAyar(req.body);
     if (!cfg || !cfg.anahtar) return res.status(400).json({ error: 'Sağlayıcı ve anahtar gerekli' });
     if (!cfg.modeller?.chat && !saglayici(cfg.saglayici)?.varsayilan.chat) return res.status(400).json({ error: 'Sohbet modelini seçin' });
+    // Kaydetmeden önce anahtarı gerçek bir istekle sına: geçersiz anahtar sessizce demoya düşmesin.
+    const test = await beyinTest(cfg).catch(e => ({ ok: false, hata: String(e?.message || e), modeller: [], secilen: {} } as TestSonucu));
+    if (!test.ok) {
+      return res.status(400).json({ error: test.hata || 'Bağlantı kurulamadı' });
+    }
+    if (test.secilen.chat) cfg.modeller = { ...cfg.modeller, ...test.secilen, chat: cfg.modeller?.chat || test.secilen.chat };
     const id = reqKullanici(req);
     const a = ayarYukle(id);
     a.beyin = cfg;
     ayarKaydet(id, a);
-    console.log(`[beyin] ${aktifProvider().ad} · kullanıcı ${id.slice(0, 8)}`);
+    // Disk (ve Vercel'de çerez) gerçekten yazıldı mı? Sessiz hata yutulmaz.
+    const dogrula = ayarYukle(id).beyin;
+    if (!dogrula?.anahtar || dogrula.saglayici !== cfg.saglayici) {
+      return res.status(500).json({ error: 'Anahtar kaydedilemedi: ayar dosyası okunamadı. Yeniden deneyin.' });
+    }
+    beyinCereziYaz(res, id, cfg);
+    console.log(`[beyin] ${aktifProvider().ad} · ${cfg.modeller?.chat || 'varsayılan'} · kullanıcı ${id.slice(0, 8)}`);
     o.degisti();
     // Kayıt anındaki bağlam hâlâ eski beyni gösteriyor; durum yeni ayardan okunur
     const yeni = ayarYukle(id);
@@ -137,6 +154,7 @@ export function beyinRouter(o: { degisti: () => void }) {
     const a = ayarYukle(id);
     a.beyin = null;
     ayarKaydet(id, a);
+    beyinCereziSil(res);
     o.degisti();
     res.json(beyinDurumu());
   });
@@ -147,6 +165,7 @@ export function beyinRouter(o: { degisti: () => void }) {
     const a = ayarYukle(id);
     a.beyin = null;
     ayarKaydet(id, a);
+    beyinCereziSil(res);
     o.degisti();
     res.json(beyinDurumu());
   });

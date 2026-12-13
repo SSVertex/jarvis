@@ -49,6 +49,8 @@ export interface BeyinDurumu {
     modeller: Record<Rol, string>; yetenek: { stt: boolean; tts: boolean; gorselUretim: boolean };
   };
   kurulumGerekli: boolean;
+  /** Vercel'de kalıcılık uyarısı (ör. SERVER_SECRET yok) */
+  uyari?: string;
 }
 export interface BeyinIstek { saglayici: string; anahtar?: string; adres?: string; modeller?: Partial<Record<Rol, string>> }
 export interface BeyinTestSonucu { ok: boolean; hata?: string; ms?: number; modeller: string[]; secilen: Partial<Record<Rol, string>>; cevap?: string }
@@ -134,7 +136,12 @@ export async function getVoices(): Promise<{ voices: VoiceOption[]; current: Voi
   if (!r.ok) throw new Error('ses listesi alınamadı');
   return r.json();
 }
-export const previewUrl = (id: string) => `/api/voices/preview?id=${encodeURIComponent(id)}`;
+/** Yerel (Supertonic) seslerin gerçek kayıtları web/public/ses altında: sunucu olmadan da çalar. */
+export const previewUrl = (id: string) => {
+  const m = /^supertonic-3:sample-(\d{1,2})$/.exec(id);
+  if (m) return `/ses/ornek-${Number(m[1])}.wav`;
+  return `/api/voices/preview?id=${encodeURIComponent(id)}`;
+};
 /** Sunucu sesiyle okunan örnek cümle (sunucu üretemezse tarayıcı sesiyle okunur) */
 export const PREVIEW_TEXT = 'Günaydın efendim, ben Jarvis. Bugün size nasıl yardımcı olabilirim?';
 

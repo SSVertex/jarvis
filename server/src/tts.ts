@@ -122,7 +122,9 @@ export function defaultVoice(): { sel: VoiceSel; warning?: string } {
 
 export const ttsEnabled = (sel?: VoiceSel) => {
   const selected = sel ?? defaultVoice().sel;
-  if (isLocalVoice(selected.model, selected.voice) || isEleven(selected.model)) return true;
+  // Yerel Supertonic servisi Vercel'de yok: istemci boşuna sunucuya sormasın, doğrudan cihaz sesine geçsin.
+  if (isLocalVoice(selected.model, selected.voice)) return !isVercel;
+  if (isEleven(selected.model)) return true;
   if (selected.model === BROWSER || aktifMock()) return false;
   const voices = providerVoices();
   return voices.some(v => v.model === selected.model && v.voice === selected.voice)
@@ -240,6 +242,7 @@ function writeDisk(key: string, s: Speech) {
 export function synthesize(text: string, sel: VoiceSel, label = '', persist = false, ctx: ElevenCtx = {}): Promise<Speech | null> {
   if (!text.trim()) return Promise.resolve(null);
   const local = isLocalVoice(sel.model, sel.voice);
+  if (local && isVercel) return Promise.resolve(null);
   if (aktifMock() && !isEleven(sel.model) && !local) return Promise.resolve(null);
   if (!aktifApiKey() && !isEleven(sel.model) && !local) return Promise.resolve(null);
   if (isEleven(sel.model) && !elevenReady()) return Promise.resolve(null);
