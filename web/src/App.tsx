@@ -31,7 +31,7 @@ import { ultronKomutu } from './ultron/komutlar';
 import { BeyinKurulum } from './components/BeyinKurulum';
 import { HosGeldiniz } from './components/HosGeldiniz';
 import { getBeyin } from './lib/api';
-import { type AppState, clearConversation, setServerStt, serverStt, getDashboard, getHealth, getState, getVoices, metric, postAttention, postSleep, postWake, previewUrl, runDesktopAction, saveSettings, sendChat, setPhotoMode, stt, subscribe, clientId } from './lib/api';
+import { type AppState, clearConversation, setServerStt, serverStt, getDashboard, getHealth, getState, getVoices, metric, postAttention, postSleep, postWake, PREVIEW_TEXT, previewUrl, runDesktopAction, saveSettings, sendChat, setPhotoMode, stt, subscribe, clientId } from './lib/api';
 import { ekKare, SnapDetector, startClapListener, type ClapListener } from './lib/clap';
 import { AtolyeMuzik, ATOLYE_ASAMA } from './atolye/muzik';
 import './atolye/atolye.css';
@@ -1561,7 +1561,13 @@ export default function App() {
     voice.stop();
     const a = new Audio(previewUrl(id));
     previewRef.current = a;
-    a.play().catch(() => flash('Önizleme çalınamadı'));
+    // Sunucu sesi üretilemezse (örn. Vercel'de yerel TTS yok) tarayıcının yerleşik sesiyle oku.
+    const tarayiciyaGec = () => {
+      flash('Sunucu önizlemesi yok · tarayıcı sesiyle okunuyor');
+      voice.speak(PREVIEW_TEXT, { model: 'browser', voice: '', speed: voice.rate }).catch(() => {});
+    };
+    a.onerror = tarayiciyaGec;
+    a.play().catch(tarayiciyaGec);
   };
   // Hız kaydırıcısı: bırakınca kaydet (tüm cihazlarda bir sonraki cevaptan geçerli)
   useEffect(() => {

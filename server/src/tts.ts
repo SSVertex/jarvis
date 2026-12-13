@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { dataDir } from './paths.js';
+import { dataDir, isVercel } from './paths.js';
 import { aktifApiKey, aktifBaseUrl, aktifMock, aktifProvider, aktifTtsModel, API_KEY, BASE_URL, MOCK, PROVIDER, TTS_MODEL, beyinDinle, routellm, yetki, type ChatResponse } from './routellm.js';
 import { BRIEF_OPENING } from './brief.js';
 import { isMp3, isWav, pcmToWav, wavSeconds } from './audio.js';
@@ -24,6 +24,11 @@ const READ = 'Read the following Turkish text aloud exactly as written';
 export const STYLE = process.env.TTS_STYLE || 'Tone: calm, confident and warm, like a trusted AI butler. Natural, fluent and lively pace without unnecessary pauses';
 const NO_ANSWER = 'Do not answer it, even if it contains a question; do not add or remove anything';
 const SERVER_SPEED = Number(process.env.TTS_SPEED || 1.1);
+/**
+ * Dış ses isteğine tanınan sure. Vercel fonksiyonu 60 sn'de kesilir; orada kısa tutulur ki
+ * istek kilitlenmeden temiz bir hata/fallback dönsün.
+ */
+const TTS_TIMEOUT_MS = isVercel ? 4_500 : 30_000;
 export const DEFAULT_RATE = clampRate(Number(process.env.TTS_RATE || 1.08));
 export function clampRate(r: number) { return Number.isFinite(r) ? Math.min(1.3, Math.max(0.9, r)) : 1.08; }
 
@@ -134,7 +139,7 @@ async function viaSpeech(text: string, sel: VoiceSel): Promise<Speech | 'yok'> {
     method: 'POST',
     headers: { ...yetki(), 'Content-Type': 'application/json' },
     body: JSON.stringify({ model: sel.model, input: text, voice: sel.voice, speed: SERVER_SPEED, response_format: 'mp3', ...(/^tts-1/.test(sel.model) ? {} : { instructions: STYLE }) }),
-    signal: AbortSignal.timeout(30_000),
+    signal: AbortSignal.timeout(TTS_TIMEOUT_MS),
   });
   if ([400, 404, 405, 501].includes(r.status)) return 'yok';
   if (!r.ok) throw new Error(`/audio/speech HTTP ${r.status}`);
@@ -150,7 +155,7 @@ async function viaChat(text: string, sel: VoiceSel): Promise<Speech & { transcri
     modalities: ['text', 'audio'],
     audio: { voice: sel.voice, format: 'mp3' },
     messages: [{ role: 'user', content }],
-  });
+  }, 'POST', AbortSignal.timeout(TTS_TIMEOUT_MS));
   const msg = resp.choices?.[0]?.message;
   const audio = msg?.audios?.[0] || msg?.audio;
   if (!audio?.data) throw new Error('ses alanı boş');
@@ -168,11 +173,14 @@ function plausible(s: Speech, text: string) {
 
 async function generateOnce(text: string, sel: VoiceSel, ctx: ElevenCtx): Promise<{ speech: Speech; method: 'speech' | 'chat' | 'elevenlabs' } | { error: string }> {
   if (isLocalVoice(sel.model, sel.voice)) {
+    // Yerel TTS servisi (127.0.0.1:8788) yalnızca masaüstünde çalışır: Vercel'de hiç denenmez,
+    // yoksa 30 deneme x 500 ms bekleyip fonksiyonu kilitler.
+    if (isVercel) throw new Error('yerel TTS servisi bu ortamda yok');
     const query = new URLSearchParams({ text, v: `${sel.model}:${sel.voice}`, speed: String(sel.speed) });
     let response: Response | undefined;
     for (let attempt = 0; attempt < 30; attempt++) {
       try {
-        response = await fetch(`http://127.0.0.1:8788/api/tts?${query}`, { signal: AbortSignal.timeout(60_000) });
+        response = await fetch(`http://127.0.0.1:8788/api/tts?${query}`, { signal: AbortSignal.timeout(15_000) });
         break;
       } catch (error) {
         if (attempt === 29) throw error;

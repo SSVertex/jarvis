@@ -135,6 +135,8 @@ export async function getVoices(): Promise<{ voices: VoiceOption[]; current: Voi
   return r.json();
 }
 export const previewUrl = (id: string) => `/api/voices/preview?id=${encodeURIComponent(id)}`;
+/** Sunucu sesiyle okunan örnek cümle (sunucu üretemezse tarayıcı sesiyle okunur) */
+export const PREVIEW_TEXT = 'Günaydın efendim, ben Jarvis. Bugün size nasıl yardımcı olabilirim?';
 
 /** Ses seçimi sunucuda saklanır ve SSE ile istemciye yayılır. */
 export async function saveSettings(patch: { voice?: VoiceSel; sfx?: boolean; wake?: Partial<WakeConfig>; ui?: UiMode }) {
@@ -223,14 +225,20 @@ export function ttsUrl(text: string, voice?: VoiceSel, i?: number, n?: number, c
 export function subscribe(onEvent: (e: ServerEvent) => void, onStatus: (ok: boolean) => void) {
   let es: EventSource | null = null;
   let closed = false;
+  /** Bu bağlantı ne zaman açıldı (0 = hiç açılmadı) */
+  let openedAt = 0;
   const open = () => {
     es = new EventSource(`/api/events?client=${clientId}`);
-    es.onopen = () => onStatus(true);
+    es.onopen = () => { openedAt = Date.now(); onStatus(true); };
     es.onmessage = m => { try { onEvent(JSON.parse(m.data)); } catch { /* yok say */ } };
     es.onerror = () => {
-      onStatus(false);
       es?.close();
-      if (!closed) setTimeout(open, 1500);
+      if (closed) return;
+      // Vercel'de sunucu SSE bağlantısını ~30 sn'de kendisi kapatır. Bu normaldir:
+      // hemen yeniden bağlan ve ekranı "bağlantı yok"a düşürme. Gerçek kesintide (hiç açılmadıysa) haber ver.
+      const kisaOmur = openedAt > 0 && Date.now() - openedAt < 90_000;
+      if (!kisaOmur) onStatus(false);
+      setTimeout(open, kisaOmur ? 500 : 1500);
     };
   };
   open();

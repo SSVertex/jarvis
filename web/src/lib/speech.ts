@@ -284,8 +284,11 @@ class VoiceEngine {
         this.cancelCurrent = null;
         if (ok || this.gen !== gen) return;
       }
-      this.onFallback?.('seçili ses alınamadı; bu cümle sessiz geçti');
-      return new Promise(r => setTimeout(r, Math.min(8000, Math.max(1500, text.length * 60))));
+      // Sunucu sesi (TTS) alınamadı: sessiz geçmek yerine tarayıcının yerleşik sesine geç.
+      // Bu cevabın kalanı da tarayıcı sesiyle okunur (sesler karışmasın).
+      this.replyBrowser = true;
+      this.onFallback?.('seçili ses alınamadı; tarayıcı sesine geçildi');
+      return this.speakBrowser(text);
     }
     return this.speakBrowser(text);
   }

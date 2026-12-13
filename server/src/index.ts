@@ -149,7 +149,10 @@ interface Client { id: string; res: Response }
 const clients = new Map<string, Client>();
 function broadcast(event: object) {
   const data = `data: ${JSON.stringify(event)}\n\n`;
-  for (const c of clients.values()) c.res.write(data);
+  for (const c of clients.values()) {
+    if (c.res.writableEnded) { clients.delete(c.id); continue; }
+    c.res.write(data);
+  }
 }
 initHome(broadcast);
 initLab(broadcast);
@@ -170,14 +173,30 @@ app.use((req, _res, next) => {
 });
 app.use(express.json({ limit: '12mb' })); // fotoğraf (istemci ~1280 px JPEG'e küçültür)
 
+/** Vercel fonksiyonu 60 sn'de kesilir. Bağlantıyı ondan önce kendimiz kapatıp istemcinin yeniden bağlanmasını sağlarız. */
+const SSE_YASAM_MS = isVercel ? 30_000 : 0;
+
 app.get('/api/events', (req, res) => {
   const id = String(req.query.client || Math.random());
-  res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
+  res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache, no-transform', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
+  // EventSource bu süre sonra yeniden bağlanır (Vercel'de bağlantı 30 sn'de kapanır).
+  res.write(`retry: ${isVercel ? 2000 : 3000}\n\n`);
   res.write(': bağlandı\n\n');
   clients.set(id, { id, res });
-  const ping = setInterval(() => res.write(': ping\n\n'), 20000);
+  const ping = setInterval(() => { if (!res.writableEnded) res.write(': ping\n\n'); }, 20000);
+  let yasam: ReturnType<typeof setTimeout> | null = null;
+  if (SSE_YASAM_MS) {
+    yasam = setTimeout(() => {
+      if (res.writableEnded) return;
+      // Son bir yorum satırı + düzgün kapanış: istemci hata görmez, kendi yeniden bağlanır.
+      res.write(': yenile\n\n');
+      res.end();
+    }, SSE_YASAM_MS);
+    yasam.unref?.();
+  }
   req.on('close', () => {
     clearInterval(ping);
+    if (yasam) clearTimeout(yasam);
     // Aynı istemci yeniden bağlandıysa eski bağlantının kapanışı yenisini silmesin
     if (clients.get(id)?.res !== res) return;
     clients.delete(id);
@@ -257,23 +276,29 @@ app.get('/api/voices', (_req, res) => {
 });
 
 app.get('/api/voices/preview', async (req, res) => {
-  const [model, voice] = String(req.query.id || '').split(':');
-  const sel = { model, voice, speed: DEFAULT_RATE };
-  if (isLocalVoice(model, voice)) {
-    const number = Number(voice.slice(-2));
-    const samplePath = path.join(APP_ROOT, 'ses-ornekleri', `örnek-${number}.wav`);
-    if (fs.existsSync(samplePath)) {
-      res.setHeader('Content-Type', 'audio/wav');
-      res.setHeader('Cache-Control', 'public, max-age=604800');
-      return res.sendFile(samplePath);
+  try {
+    const [model, voice] = String(req.query.id || '').split(':');
+    const sel = { model, voice, speed: DEFAULT_RATE };
+    if (isLocalVoice(model, voice)) {
+      const number = Number(voice.slice(-2));
+      const samplePath = path.join(APP_ROOT, 'ses-ornekleri', `örnek-${number}.wav`);
+      if (fs.existsSync(samplePath)) {
+        res.setHeader('Content-Type', 'audio/wav');
+        res.setHeader('Cache-Control', 'public, max-age=604800');
+        return res.sendFile(samplePath);
+      }
     }
+    if (!model || !voice || model === BROWSER || !validVoice(sel)) return res.status(400).json({ error: 'geçersiz ses', fallback: 'browser' });
+    const s = await preview(sel).catch(e => { console.warn('[tts] önizleme hatası:', String(e?.message || e)); return null; });
+    if (!s) return res.status(503).json({ error: 'önizleme üretilemedi', fallback: 'browser' });
+    res.setHeader('Content-Type', s.mime);
+    res.setHeader('Cache-Control', 'public, max-age=604800');
+    res.end(s.buf);
+  } catch (e: any) {
+    console.warn('[tts] önizleme hatası:', String(e?.message || e));
+    if (res.headersSent) return res.end();
+    res.status(503).json({ error: 'önizleme üretilemedi', fallback: 'browser' });
   }
-  if (!model || !voice || model === BROWSER || !validVoice(sel)) return res.status(400).json({ error: 'geçersiz ses' });
-  const s = await preview(sel).catch(() => null);
-  if (!s) return res.status(502).json({ error: 'önizleme üretilemedi' });
-  res.setHeader('Content-Type', s.mime);
-  res.setHeader('Cache-Control', 'public, max-age=604800');
-  res.end(s.buf);
 });
 
 app.post('/api/settings', (req, res) => {
