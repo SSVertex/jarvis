@@ -2,6 +2,14 @@ import { ttsUrl, type TtsCtx } from './api';
 import type { VoiceSel } from './types';
 import { languageInfo, normalizeLanguage, type Language } from './language';
 
+/** Konuşan karakter. `war` ve `ultron_war`, Ultron'un Savaş Modu profilidir. */
+export type Konusan = 'jarvis' | 'ultron' | 'ultron_war' | 'war';
+/** Uygulamanın açık modu: konuşan kimliği parametre gelmezse buradan çıkarılır. */
+export type SahneModu = 'sohbet' | 'konsey' | 'goz' | 'savas';
+
+const BROWSER = 'browser';
+const ULTRON_ADLARI = new Set(['ultron', 'ultron_war', 'ultron-war', 'war', 'savas', 'savaş', 'goz', 'göz', 'ultron_goz', 'ultron_gozu']);
+
 function safeGet(k: string) { try { return localStorage.getItem(k); } catch { return null; } }
 function safeSet(k: string, v: string | null) { try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch { /* yok say */ } }
 
@@ -56,8 +64,37 @@ class VoiceEngine {
   /** Ultron'un tarayıcı sesi Jarvis'inkinden ayrı saklanır (ikisi birbirinin sesini ezmez). */
   get ultronBrowserVoiceName() { return safeGet('jarvis.ultronBrowserVoice'); }
   set ultronBrowserVoiceName(v: string | null) { safeSet('jarvis.ultronBrowserVoice', v); }
-  /** Sunucudan gelen Ultron ses seçimi; yoksa sunucunun kendi Ultron sesi kullanılır */
+  /** Jarvis'in seçili sesi: Ayarlar → Ses. Ayarlar ekranı açık değilken de tek kaynak burasıdır. */
+  jarvisSel: VoiceSel | null = null;
+  /** Ultron ses seçimi; yoksa Savaş Modu'nun Ultron profili kullanılır */
   ultronSel: VoiceSel | null = null;
+  /** Savaş Modu'nun Ultron ses profili; sunucudan (/api/state) bir kez gelir. */
+  ultronSunucuSesi: VoiceSel | null = null;
+  /** Açık mod: konuşan kimliği parametre gelmezse buradan çıkarılır. */
+  aktifMod: SahneModu = 'sohbet';
+  /** Konsey odasında son konuşan taraf. */
+  konseyKonusan: Konusan = 'jarvis';
+
+  /** Jarvis sesini her yerden güncelle: ayar kaydı, hız değişimi, sunucu olayı aynı yere yazar. */
+  setJarvisSel(v: VoiceSel | null) {
+    const a = this.jarvisSel;
+    if (v && a && v.model === a.model && v.voice === a.voice && v.speed === a.speed) return;
+    this.jarvisSel = v;
+    this.prefetch.clear();
+  }
+  setUltronSel(v: VoiceSel | null) {
+    const a = this.ultronSel;
+    if (v && a && v.model === a.model && v.voice === a.voice && v.speed === a.speed) return;
+    this.ultronSel = v;
+    this.prefetch.clear();
+  }
+  /** Mod değişti: Göz ve Savaş modunda konuşan Ultron'dur. */
+  setMod(mod: SahneModu) {
+    this.aktifMod = mod;
+    if (mod === 'savas' || mod === 'goz') this.konseyKonusan = 'ultron';
+  }
+  /** Konuşan tarafı bildir (konsey sırası vb.). */
+  konusan(kim: Konusan) { this.konseyKonusan = kim; }
   browserVoices(): SpeechSynthesisVoice[] {
     if (!('speechSynthesis' in window)) return [];
     const prefix = languageInfo(this.language).locale.toLowerCase().split('-')[0];
@@ -284,16 +321,18 @@ class VoiceEngine {
   }
 
   async speak(text: string, v?: VoiceSel, i?: number, n?: number, ctx: TtsCtx = {}): Promise<void> {
+    // Ses verilmediyse Jarvis'in seçili sesi kullanılır: başka bir sese düşülmez.
+    const sec = v ?? resolveVoiceForSpeaker('jarvis');
     this.stop();
     const gen = this.gen;
-    if (v?.model === 'browser') return this.speakBrowser(text, v.voice);
-    this.playRate = v?.model.startsWith('eleven_') ? 1 : this.rate;
+    if (sec.model === BROWSER) return this.speakBrowser(text, sec.voice || undefined);
+    this.playRate = sec.model.startsWith('eleven_') ? 1 : this.rate;
     if (this.serverTts && !this.replyBrowser) {
       for (const wait of [0, 600, 1500, 3000]) {
         if (wait) await new Promise(r => setTimeout(r, wait));
         if (this.gen !== gen) return;
-        if (wait) this.prefetch.delete(this.key(text, v));
-        const url = await this.preload(text, v, i, n, false, ctx);
+        if (wait) this.prefetch.delete(this.key(text, sec));
+        const url = await this.preload(text, sec, i, n, false, ctx);
         if (this.gen !== gen) return;
         if (!url) continue;
         const ok = await this.play(url);
@@ -304,9 +343,9 @@ class VoiceEngine {
       // Bu cevabın kalanı da tarayıcı sesiyle okunur (sesler karışmasın).
       this.replyBrowser = true;
       this.onFallback?.('seçili ses alınamadı; tarayıcı sesine geçildi');
-      return this.speakBrowser(text, this.tipOf(v));
+      return this.speakBrowser(text, this.tipOf(sec));
     }
-    return this.speakBrowser(text, this.tipOf(v));
+    return this.speakBrowser(text, this.tipOf(sec));
   }
 
   /** Sunucuya hiç gitmeden cihaz sesiyle konuş (Ultron ve sunucusuz ortamlar). */
@@ -355,20 +394,31 @@ class VoiceEngine {
   }
 
   /**
-   * Ultron konuşur. Sıra: seçili Ultron sesi (sunucu TTS) → sunucunun Ultron sesi
-   * (/api/ultron/konus: Ayarlar seçimi, ElevenLabs ya da yerel tok ses) → cihazdaki
-   * Ultron profili. Jarvis'in seçili sesi burada asla kullanılmaz.
+   * Ultron konuşur. Sıra: başlı Ultron sesi (Ayarlar → Ultron) → Savaş Modu'nun Ultron sesi
+   * (/api/ultron/konus) → cihazdaki Ultron profili. Jarvis'in seçili sesi burada asla kullanılmaz.
    */
+  /** Ultron sesi için sunucu sesi: Jarvis tarayıcı sesindeyken de çalışır. */
+  private async ultronSesUrl(text: string, v: VoiceSel): Promise<string | null> {
+    try {
+      const r = await fetch(ttsUrl(text.slice(0, 600), v, undefined, undefined, { speaker: 'ultron' }));
+      if (r.status !== 200) return null;
+      const b = await r.blob();
+      return b.size > 200 ? URL.createObjectURL(b) : null;
+    } catch { return null; }
+  }
+
   async speakUltron(text: string, sel?: VoiceSel | null): Promise<void> {
     this.stop();
     const gen = this.gen;
-    const v = sel ?? this.ultronSel;
-    if (v && v.model !== 'browser' && this.serverTts) {
+    // Tek merkez: Ayarlar'daki Ultron sesi → Savaş Modu profili → cihazın Ultron profili.
+    const v = sel ?? resolveVoiceForSpeaker('ultron');
+    if (v.model !== BROWSER) {
       this.playRate = v.model.startsWith('eleven_') ? 1 : this.rate;
-      const url = await this.preload(text, v, undefined, undefined, true);
+      const url = await this.ultronSesUrl(text, v);
       if (this.gen !== gen) return;
       if (url && (await this.play(url))) return;
     }
+    // Sunucunun Savaş Modu Ultron sesi (/api/ultron/konus).
     if (this.serverTts) {
       try {
         const r = await fetch(`/api/ultron/konus?metin=${encodeURIComponent(text.slice(0, 600))}`);
@@ -381,7 +431,15 @@ class VoiceEngine {
       } catch { /* sunucu sesi yok: cihaz sesi */ }
     }
     if (this.gen !== gen) return;
+    console.warn('[ses] Ultron sunucu sesi alınamadı; cihazın Ultron profili kullanılıyor.');
     return this.speakDevice(text, 'ultron');
+  }
+
+  /** Tek merkezli konuşma: karakter belliyse kendi sesiyle, değilse jarvis. */
+  async speakAs(kim: Konusan | string, text: string, i?: number, n?: number, ctx: TtsCtx = {}): Promise<void> {
+    if (speakerIdentity(kim) === 'ultron') { this.konusan('ultron'); return this.speakUltron(text); }
+    this.konusan('jarvis');
+    return this.speak(text, undefined, i, n, ctx);
   }
 
   private gen = 0;
@@ -398,6 +456,33 @@ class VoiceEngine {
 }
 
 export const voice = new VoiceEngine();
+
+/**
+ * TEK MERKEZİ SES ÇÖZÜMLEYİCİ.
+ * Konuşan kimliğini çözer: `war` / `ultron_war` / `ultron` → Ultron, aksi hâlde Jarvis.
+ * Kimlik verilmezse açık moddan çıkarılır (göz ve savaş → Ultron, konsey → son konuşan, sohbet → Jarvis).
+ */
+export function speakerIdentity(speaker?: Konusan | string | null, mod?: SahneModu | null): 'jarvis' | 'ultron' {
+  const s = String(speaker ?? '').toLowerCase();
+  if (ULTRON_ADLARI.has(s)) return 'ultron';
+  if (s === 'jarvis' || s === 'assistant' || s === 'asistan' || s === 'default') return 'jarvis';
+  const m = mod ?? voice.aktifMod;
+  if (m === 'savas' || m === 'goz') return 'ultron';
+  if (m === 'konsey') return voice.konseyKonusan === 'ultron' ? 'ultron' : 'jarvis';
+  return 'jarvis';
+}
+
+/**
+ * Konuşanın sesini tek yerden çözer. Ultron her zaman Savaş Modu profilini
+ * (Ayarlar seçimi → sunucunun Ultron sesi → cihazın Ultron profili) kullanır;
+ * Jarvis her zaman Ayarlar'daki Jarvis sesini. Hiçbir zaman null dönmez.
+ */
+export function resolveVoiceForSpeaker(speaker?: Konusan | string | null, mod?: SahneModu | null): VoiceSel {
+  if (speakerIdentity(speaker, mod) === 'ultron') {
+    return voice.ultronSel ?? voice.ultronSunucuSesi ?? { model: BROWSER, voice: 'ultron', speed: 1.08 };
+  }
+  return voice.jarvisSel ?? { model: BROWSER, voice: '', speed: 1.08 };
+}
 
 let activeLanguage: Language = 'tr';
 

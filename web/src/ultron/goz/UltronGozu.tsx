@@ -31,6 +31,12 @@ export default function UltronGozu({ gecis, girdi, onKapat, onMic, dinliyor }: {
   const [konum, setKonum] = useState<{ lat: number; lon: number } | null>(null);
   const [kapaniyor, setKapaniyor] = useState(false);
   const [bilgi, setBilgi] = useState(false);
+
+  // Göz modu: konuşan Ultron'dur; merkezî çözümleyici Savaş Modu'ndaki sesi verir.
+  useEffect(() => {
+    voice.setMod('goz');
+    return () => voice.setMod('sohbet');
+  }, []);
   const konumRef = useRef(konum);
   konumRef.current = konum;
 

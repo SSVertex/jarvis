@@ -2,6 +2,7 @@
 import { headers } from '../lib/api';
 import type { Satir, ZamanDosyasi } from './zaman';
 import type { SahneAyari } from './sahne';
+import type { VoiceSel } from '../lib/types';
 
 const al = async <T,>(yol: string): Promise<T> => {
   const r = await fetch(yol, { headers: headers() });
@@ -17,7 +18,7 @@ const gonder = async <T,>(yol: string, govde: object): Promise<T> => {
 
 export interface UltronDurum {
   savas: boolean; goz: boolean; final: 'A' | 'B'; parola: string; canli: boolean; oran: string;
-  ses: { ultron: boolean; ultronAd: string; jarvis: boolean }; ev: string | null; anahtar: { opensky: boolean; firms: boolean };
+  ses: { ultron: boolean; ultronAd: string; ultronSes?: VoiceSel | null; jarvis: boolean }; ev: string | null; anahtar: { opensky: boolean; firms: boolean };
 }
 export interface Ayar extends SahneAyari { kalite: { hedefFps: number; dusurEsik: number; kayitFps: number }; goz: any }
 export const ultronDurum = () => al<UltronDurum>('/api/ultron/durum');

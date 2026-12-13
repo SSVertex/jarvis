@@ -22,6 +22,8 @@ export interface AppState {
   voice: VoiceSel;
   /** Ultron'un ayrı saklanan sesi; yoksa sunucu varsayılanı */
   ultronVoice?: VoiceSel | null;
+  /** Savaş Modu'nun Ultron ses profili (Göz ve Konsey de bunu kullanır) */
+  ultronWarVoice?: VoiceSel | null;
   sfx: boolean;
   wake: WakeConfig;
   ui: UiMode;
@@ -148,10 +150,10 @@ export const previewUrl = (id: string) => {
 export const PREVIEW_TEXT = 'Günaydın efendim, ben Jarvis. Bugün size nasıl yardımcı olabilirim?';
 
 /** Ses seçimi sunucuda saklanır ve SSE ile istemciye yayılır. */
-export async function saveSettings(patch: { voice?: VoiceSel; sfx?: boolean; wake?: Partial<WakeConfig>; ui?: UiMode }) {
+export async function saveSettings(patch: { voice?: VoiceSel; ultronVoice?: VoiceSel | null; sfx?: boolean; wake?: Partial<WakeConfig>; ui?: UiMode }) {
   const r = await fetch('/api/settings', { method: 'POST', headers: headers(), body: JSON.stringify(patch) });
   if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'kaydedilemedi');
-  return r.json() as Promise<{ ok: boolean; language: Language; voice?: VoiceSel }>;
+  return r.json() as Promise<{ ok: boolean; language: Language; voice?: VoiceSel; ultronVoice?: VoiceSel | null }>;
 }
 
 /** Mikrofon kaydını sunucudaki ses tanımayla (beynin STT modeli) yazıya çevirir. */
@@ -218,7 +220,7 @@ export async function clearConversation() {
 }
 
 /** Önceki/sonraki cümle: ElevenLabs tonlamayı cümleler arasında sürdürsün diye */
-export interface TtsCtx { prev?: string; next?: string }
+export interface TtsCtx { prev?: string; next?: string; /** Konuşan: ultron ise sunucu Savaş Modu Ultron sesini verir */ speaker?: 'jarvis' | 'ultron' }
 
 /** v: cevaba sabitlenmiş ses; i/n yalnızca sunucu logu için ("sahne 3/6"). */
 export function ttsUrl(text: string, voice?: VoiceSel, i?: number, n?: number, ctx: TtsCtx = {}) {
@@ -226,6 +228,7 @@ export function ttsUrl(text: string, voice?: VoiceSel, i?: number, n?: number, c
   if (ctx.prev) q.set('prev', ctx.prev);
   if (ctx.next) q.set('next', ctx.next);
   if (voice) q.set('v', `${voice.model}:${voice.voice}`);
+  if (ctx.speaker) q.set('sp', ctx.speaker);
   if (i !== undefined) q.set('i', String(i));
   if (n !== undefined) q.set('n', String(n));
   return `/api/tts?${q}`;

@@ -6,7 +6,7 @@ import { createRecognizer, speechRecognitionSupported, voice } from '../lib/spee
 import { recorderSupported, startRecording, type Recording } from '../lib/recorder';
 import { stt } from '../lib/api';
 import type { VoiceSel } from '../lib/types';
-import { jarvisCevap, ultronCevap, ultronKonus } from './api';
+import { jarvisCevap, ultronCevap } from './api';
 import Cekirdek from './Cekirdek';
 import './toplanti.css';
 
@@ -22,15 +22,22 @@ export default function KonseyOdasi({ onKapat, voiceSel }: { onKapat(): void; vo
   const [hata, setHata] = useState('');
   const canli = useRef(true);
   const recRef = useRef<{ stop(): void } | Recording | null>(null);
-  const sesRef = useRef<HTMLAudioElement | null>(null);
 
   const temizle = useCallback(() => {
     try { recRef.current?.stop(); } catch { /* yok say */ }
     recRef.current = null;
-    try { sesRef.current?.pause(); } catch { /* yok say */ }
-    sesRef.current = null;
     voice.stop();
   }, []);
+
+  // Konsey modu: konuşan kimliği merkezi çözümleyiciye yazılır (Jarvis / Ultron).
+  useEffect(() => {
+    voice.setMod('konsey');
+    voice.konusan('jarvis');
+    return () => voice.setMod('sohbet');
+  }, []);
+
+  // Ayarlardaki Jarvis sesi burada da geçerli olsun: merkezî seçimi tazele.
+  useEffect(() => { if (voiceSel) voice.setJarvisSel(voiceSel); }, [voiceSel]);
 
   const kapat = useCallback(() => {
     canli.current = false;
@@ -48,28 +55,6 @@ export default function KonseyOdasi({ onKapat, voiceSel }: { onKapat(): void; vo
       temizle();
     };
   }, [kapat, temizle]);
-
-  /** Ultron'un sesi: Savaş Modu sesi; ses yoksa tarayıcının tok sesi. */
-  const ultronSeslendir = async (metin: string) => {
-    try {
-      const b = await ultronKonus(metin);
-      if (b && canli.current) {
-        const url = URL.createObjectURL(b);
-        await new Promise<void>(res => {
-          const a = new Audio(url);
-          sesRef.current = a;
-          const bitir = () => res();
-          a.onended = bitir;
-          a.onerror = bitir;
-          a.play().catch(bitir);
-        });
-        URL.revokeObjectURL(url);
-        sesRef.current = null;
-        return;
-      }
-    } catch { /* yedeğe düş */ }
-    if (canli.current) await voice.speakUltron(metin);
-  };
 
   const cevapla = async (metin: string) => {
     const m = metin.trim();
@@ -91,14 +76,17 @@ export default function KonseyOdasi({ onKapat, voiceSel }: { onKapat(): void; vo
       // Ultron cevabı arka planda hazırlanır: Jarvis sustuğu an devreye girer
       const uGelecek = ultronCevap(m, j.metin);
       uGelecek.catch(() => { /* hata aşağıda ele alınır */ });
-      await voice.speak(j.metin, voiceSel ?? undefined);
+      voice.konusan('jarvis');
+      await voice.speak(j.metin);
       if (!canli.current) return;
       setAsama('dusunuyor');
       const u = await uGelecek;
       if (!canli.current) return;
       setUltron(u.metin);
       setAsama('ultron');
-      await ultronSeslendir(u.metin);
+      // Ultron her yerde Savaş Modu'ndaki sesiyle konuşur (merkezî çözümleyici).
+      voice.konusan('ultron');
+      await voice.speakUltron(u.metin);
       if (canli.current) setAsama('bos');
     } catch (e) {
       if (!canli.current) return;

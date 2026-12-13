@@ -16,7 +16,7 @@ import { beyinRouter, hataCumlesi } from './beyin.js';
 import { beyinCereziOku } from './beyinCerezi.js';
 import { gokNote, gokRouter, initGok, setGokRequest, type GokBaglam } from './gok.js';
 import { bekciRouter, initBekci } from './bekci/index.js';
-import { initUltron, ultronRouter } from './ultron/index.js';
+import { initUltron, ultronRouter, ultronSesCoz } from './ultron/index.js';
 import { toplantiRouter } from './toplanti/index.js';
 import {
   BROWSER, DEFAULT_RATE, clampRate, defaultVoice, isRoutedModel, loadCatalog, preview, providerVoices, synthesize, ttsEnabled, voiceId, warmOpening,
@@ -241,6 +241,8 @@ app.get('/api/state', (_req, res) => {
     tts: ttsEnabled(currentVoice()),
     voice: currentVoice(),
     ultronVoice: ultronVoice(),
+    // Savaş Modu'nun Ultron ses profili: istemci Göz/Konsey'de de bunu kullanır
+    ultronWarVoice: ultronSesCoz(),
     sfx: sfx(),
     wake: wakeCfg(),
     ui: uiMode(),
@@ -539,8 +541,12 @@ app.post('/api/chat', async (req, res) => {
 // Sahne sesi. v = cevaba sabitlenmiş ses (model:voice); i/n yalnızca log için.
 app.get('/api/tts', async (req, res) => {
   try {
+    // sp: konuşan. ultron → Savaş Modu'nun Ultron sesi (Göz ve Konsey aynı profili kullanır).
+    const sp = String(req.query.sp || '').toLowerCase();
+    const spk = sp === 'ultron' || sp === 'war' || sp === 'ultron_war';
+    const varsayilan = spk ? ultronSesCoz() : currentVoice();
     const [model, voice] = String(req.query.v || '').split(':');
-    const sel: VoiceSel = model && voice ? { model, voice, speed: currentVoice().speed } : currentVoice();
+    const sel: VoiceSel = model && voice ? { model, voice, speed: varsayilan.speed } : varsayilan;
     if (!validVoice(sel) || !ttsEnabled(sel)) return res.status(204).end();
     const label = req.query.i ? `sahne ${req.query.i}/${req.query.n ?? '?'}` : 'istek';
     // ElevenLabs: önceki/sonraki cümle bağlamı (tonlama cümleden cümleye kopmasın)

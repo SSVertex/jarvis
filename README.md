@@ -1,67 +1,21 @@
 # J.A.R.V.I.S. Web Asistanı
 
-J.A.R.V.I.S. Web Asistanı projesi. Bu proje, Halil Özat'ın https://github.com/halilozat/jarvis adresindeki projesinin web ortamına uyarlanmış, geliştirilmiş ve genişletilmiş halidir. Açık kaynak kodları inceleyebilir ve kendi API anahtarlarınızla doğrudan tarayıcı üzerinden kullanabilirsiniz.
+**Canlı Demo / Kullanım:** [https://jarvis.vercel.app](https://jarvis.vercel.app)
 
-Tarayıcıda çalışan çok kullanıcılı bir yapay zekâ asistanı: her ziyaretçi kendi API anahtarını, ses ve konuşma tercihlerini ve sohbet geçmişini kendi oturumunda izole kullanır. Masaüstü kurulumu / `.exe` gerekmez; tek sunucu süreci arayüzü ve API'yi aynı porttan sunar.
+Bu proje, Halil Özat'ın [jarvis](https://github.com/halilozat/jarvis) projesinin tamamen tarayıcı tabanlı, hiçbir kurulum, indirme veya sunucu yapılandırması gerektirmeyen web sürümüdür. Doğrudan [jarvis.vercel.app](https://jarvis.vercel.app) adresine girip kendi API anahtarınızı tanımlayarak saniyeler içinde kullanmaya başlayabilirsiniz.
 
 ## Özellikler
 
-- 🎙️ Sesli iletişim: mikrofonla sor, cevapları sesle dinle
-- 🧠 Beyin seçimi: Google Gemini, Groq, OpenAI, Anthropic Claude, OpenRouter, Abacus.AI RouteLLM veya OpenAI uyumlu özel servis
-- 🎭 Toplantı Modu (Konsey Odası): JARVIS ve ULTRON canlı çekirdek animasyonlarıyla sırayla cevap verir
-- 📰 Canlı pano: hava durumu, piyasalar, gündem ve haber şeridi
-- 👤 Çok kullanıcı: ayarlar ve anahtarlar SQLite içinde kullanıcı başına ayrı satırda saklanır; imzalı `jarvis_uid` çerez oturumu ile eşleşir. Başka kullanıcının anahtarı veya geçmişi karışmaz, 2. girişte ayarlar otomatik yüklenir.
-- 👋 İlk girişte açık kaynak bilgilendirme penceresi; onay bir kez verilir, bir daha çıkmaz.
+- 🌐 **Sıfır Kurulum:** `.exe` indirmeye, terminal açmaya veya yerel sunucu kurmaya gerek kalmadan doğrudan tarayıcıdan (mobil ve masaüstü) çalışır.
+- 🎙️ **Sesli İletişim:** Mikrofonla sesli komut verin, asistanın cevaplarını sesli olarak dinleyin.
+- 🧠 **Çoklu Yapay Zekâ Desteği (Beyin Seçimi):** Google Gemini, Groq, OpenAI, Anthropic Claude, OpenRouter, Abacus.AI RouteLLM veya OpenAI uyumlu özel API servisleriyle çalışır.
+- 🎭 **Toplantı Modu (Konsey Odası):** JARVIS ve ULTRON canlı çekirdek animasyonlarıyla sırayla fikir üretip tartışır.
+- 📰 **Canlı Pano:** Güncel hava durumu, finans/piyasa verileri, gündem ve haber akışı.
+- 🔒 **Tam Gizlilik ve İzolasyon:** Girdiğiniz API anahtarları, ses ayarları ve sohbet geçmişi yalnızca kendi tarayıcı oturumunuzda izole olarak tutulur; diğer kullanıcılarla asla karışmaz.
 
-## Kurulum (web)
+## Nasıl Kullanılır?
 
-Gerekenler: Node.js 20+ (SQLite için `node:sqlite` gerekir).
-
-```bash
-git clone https://github.com/halilozat/jarvis.git   # ya da bu klasörü kopyalayın
-cd jarvis-web-github
-npm run setup        # server + web bağımlılıklarını kurar, server/.env.example'dan server/.env oluşturur
-```
-
-`server/.env` içinde en az şunları doldurun:
-
-```env
-HOST=0.0.0.0
-PORT=8787
-SERVER_SECRET=uzun-ve-rastgele-bir-deger-yazin
-```
-
-> `SERVER_SECRET` yoksa oturum çerezi imzalanamaz ve herkes tek yerel kullanıcı sayılır. Herkese açık yayında mutlaka ayarlayın.
-
-Kendi anahtarınızı sunucu `.env`'ine yazmak zorunda değilsiniz: siteye ilk girişte **İlk Kurulum / Ayarlar → Beyin** ekranından sağlayıcınızı seçip API anahtarınızı girin. Anahtar yalnızca kendi oturumunuza kaydedilir.
-
-## Çalıştırma
-
-```bash
-npm start            # önce web derlemesi, sonra sunucu (varsayılan http://localhost:8787)
-```
-
-Geliştirme modu (Vite + sunucu):
-
-```bash
-npm run dev:web
-```
-
-## Yapı
-
-- `web/` — React + TypeScript arayüzü (Vite, PWA)
-- `server/src/` — Express sunucusu: sohbet, TTS/STT, pano, Konsey, kitaplık, bekçi vb.
-  - `kullanici.ts` — kullanıcı oturumu ve SQLite ayar deposu (`server/data/jarvis.db`, gitignore'da)
-  - `routellm.ts` — sağlayıcı beyni ve istek başına kullanıcı bağlamı
-  - `index.ts` — HTTP sunucusu ve tüm `/api/*` uçları
-- `scripts/start.mjs` — web başlatıcısı (yalnızca Node sunucusu; masaüstü penceresi açmaz)
-
-## Güvenlik notları
-
-- Anahtarlar cevapta tam dönmez; yalnızca son 4 hanesi gösterilir.
-- `.env`, veritabanı ve oturum kayıtları `.gitignore` ile dışarıda tutulur; bu depoya kişisel dosya eklemeyin.
-- Herkese açık yayında `SERVER_SECRET` değeri uzun ve rastgele olmalı, ters vekil (reverse proxy) HTTPS arkasında çalışmalıdır.
-
-## Lisans
-
-MIT — bkz. `LICENSE`. Orijinal proje: https://github.com/halilozat/jarvis
+1. **[jarvis.vercel.app](https://jarvis.vercel.app)** adresine gidin.
+2. İlk açılışta çıkan açık kaynak bilgilendirme penceresini onaylayın (yalnızca bir kez sorulur).
+3. **Ayarlar → Beyin** menüsünden kullanmak istediğiniz yapay zekâ sağlayıcısını seçip kendi API anahtarınızı girin.
+4. Mikrofon izni vererek sesli veya yazılı olarak asistanı kullanmaya başlayın.

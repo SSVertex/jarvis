@@ -682,7 +682,10 @@ export default function App() {
     voice.serverTts = s.tts;
     voice.sfx = s.sfx;
     voice.rate = s.voice.speed;
-    voice.ultronSel = s.ultronVoice ?? null;
+    // Tek merkez: Jarvis, Ultron ve Savaş Modu profili motorun içinde tutulur.
+    voice.setJarvisSel(s.voice);
+    voice.setUltronSel(s.ultronVoice ?? null);
+    voice.ultronSunucuSesi = s.ultronWarVoice ?? voice.ultronSunucuSesi;
     setVoiceSel(s.voice);
     setSfxOn(s.sfx);
     setWake(s.wake);
@@ -726,7 +729,9 @@ export default function App() {
       if (e.type === 'beyin') {
         getState().then(s => {
           setMock(s.mock); setBeyin(s.beyin); setServerStt(s.stt ?? true);
-          voice.serverTts = s.tts; setVoiceSel(s.voice); voice.ultronSel = s.ultronVoice ?? null;
+          voice.serverTts = s.tts; voice.setJarvisSel(s.voice); voice.setUltronSel(s.ultronVoice ?? null);
+          voice.ultronSunucuSesi = s.ultronWarVoice ?? voice.ultronSunucuSesi;
+          setVoiceSel(s.voice);
           setModel(null);
         }).catch(() => {});
         getDashboard().then(d => { setDash(d); setDashTried(true); }).catch(() => {});
@@ -858,7 +863,8 @@ export default function App() {
           setMode(e.photoMode);
           setVoiceSel(e.voice);
           voice.rate = e.voice.speed;
-          voice.ultronSel = e.ultronVoice ?? voice.ultronSel;
+          voice.setJarvisSel(e.voice);
+          if (e.ultronVoice !== undefined) voice.setUltronSel(e.ultronVoice ?? null);
           setSfxOn(e.sfx);
           voice.sfx = e.sfx;
           // Yeni ses bir SONRAKİ cevaptan geçerli (oynatıcı her cevabın başında sabitler).
@@ -1563,6 +1569,7 @@ export default function App() {
     try {
       await saveSettings({ voice: sel });
       // SSE gecikse bile seçim hemen görünsün ve sıradaki cümle yeni sesle okunsun.
+      voice.setJarvisSel(sel);
       setVoiceSel(sel);
       voice.rate = sel.speed;
       flash(`Seslendiren: ${label} · tüm cihazlarda güncellendi`);
@@ -1589,7 +1596,10 @@ export default function App() {
     if (speedDraft === null || !voiceSel || speedDraft === voiceSel.speed) return;
     const t = setTimeout(() => {
       saveSettings({ voice: { ...voiceSel, speed: speedDraft } })
-        .then(() => flash(`Konuşma hızı ${speedDraft.toLocaleString('tr-TR')}× · tüm cihazlarda güncellendi`))
+        .then(() => {
+          voice.setJarvisSel({ ...voiceSel, speed: speedDraft });
+          flash(`Konuşma hızı ${speedDraft.toLocaleString('tr-TR')}× · tüm cihazlarda güncellendi`);
+        })
         .catch(e => flash(e.message));
     }, 450);
     return () => clearTimeout(t);

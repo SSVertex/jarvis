@@ -65,6 +65,12 @@ export default function SavasModu({ onBitti, final: finalZorla, onizleme }: { on
   /** ✕ düğmesi (dokunmatik ekranlarda Esc yerine) */
   const kapatRef = useRef<(s: SavasSonu) => void>(() => bittiRef.current('iptal'));
 
+  // Savaş modu: konuşan Ultron'dur; ses profili merkezî Ultron tanımından gelir.
+  useEffect(() => {
+    voice.setMod('savas');
+    return () => voice.setMod('sohbet');
+  }, []);
+
   useEffect(() => {
     let canli = true, raf = 0;
     let sahne: SavasSahnesi | null = null;

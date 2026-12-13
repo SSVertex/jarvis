@@ -47,7 +47,9 @@ async function ultronSesBul() {
 }
 const ultronSes = (): VoiceSel | null => (ultronId && elevenReady() ? { model: process.env.ULTRON_VOICE_MODEL?.trim() || ELEVEN_MODEL, voice: ultronId, speed: 0.94 } : null);
 /** Ultron'un sesi: Ayarlar'daki seçim → ElevenLabs → yerel tok ses. Jarvis'in sesi hiç kullanılmaz. */
-const ultronKonusmaSesi = (): VoiceSel => kullaniciUltronSesi() ?? ultronSes() ?? YEREL_ULTRON_SESI;
+export const ultronKonusmaSesi = (): VoiceSel => kullaniciUltronSesi() ?? ultronSes() ?? YEREL_ULTRON_SESI;
+/** Savaş Modu'nun Ultron ses profili: Göz, Konsey ve /api/tts (sp=ultron) de bunu kullanır. */
+export const ultronSesCoz = ultronKonusmaSesi;
 
 // ---------------------------------------------------------------- A · Savaş Modu
 
