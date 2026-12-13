@@ -5,10 +5,10 @@ import { dataDir, isVercel } from './paths.js';
 import { aktifApiKey, aktifBaseUrl, aktifMock, aktifProvider, aktifTtsModel, API_KEY, BASE_URL, MOCK, PROVIDER, TTS_MODEL, beyinDinle, routellm, yetki, type ChatResponse } from './routellm.js';
 import { BRIEF_OPENING } from './brief.js';
 import { isMp3, isWav, pcmToWav, wavSeconds } from './audio.js';
-import { elevenReady, elevenSpeak, isEleven, type ElevenCtx } from './eleven.js';
+import { ELEVEN_MODEL, elevenReady, elevenSpeak, isEleven, type ElevenCtx } from './eleven.js';
 import { SCRIPTED_LINES } from './scripted.js';
 import { UYARI_KALIPLARI } from './bekci/kaliplar.js';
-import { isLocalVoice } from './localVoices.js';
+import { isLocalVoice, localVoiceAvailable } from './localVoices.js';
 
 export interface VoiceSel {
   /** RouteLLM ses modeli ya da 'browser' */
@@ -120,10 +120,33 @@ export function defaultVoice(): { sel: VoiceSel; warning?: string } {
   return { sel: { model: BROWSER, voice: '', speed } };
 }
 
+/**
+ * Sunucuda gerçekten çalışan bulut sesi: ElevenLabs → sağlayıcı sesi (OpenAI vb.) → doğrulanmış katalog.
+ * Yerel (Supertonic) ses asla dönmez: bu ses Vercel'de ve yerel motor kapalıyken çalışmaz.
+ * `tercih`: sağlayıcı ses listesinde önce aranan ses adları (Ultron için tok ses).
+ */
+export function cloudVoice(tercih: string[] = [], speed = DEFAULT_RATE): VoiceSel | null {
+  const ortam = envVoice()?.sel;
+  if (ortam && ortam.model !== BROWSER && !isLocalVoice(ortam.model, ortam.voice)) return { ...ortam, speed };
+  const elevenSes = process.env.ELEVENLABS_VOICE?.trim();
+  if (elevenReady() && elevenSes) return { model: ELEVEN_MODEL, voice: elevenSes, speed };
+  const liste = providerVoices();
+  for (const ad of tercih) {
+    const v = liste.find(x => x.voice === ad);
+    if (v) return { model: v.model, voice: v.voice, speed };
+  }
+  if (liste[0]) return { model: liste[0].model, voice: liste[0].voice, speed };
+  const katalog = usableVoices()[0];
+  if (katalog) return { model: katalog.model, voice: katalog.voice, speed };
+  const ultronId = process.env.ULTRON_VOICE_ID?.trim();
+  if (elevenReady() && ultronId) return { model: process.env.ULTRON_VOICE_MODEL?.trim() || ELEVEN_MODEL, voice: ultronId, speed };
+  return null;
+}
+
 export const ttsEnabled = (sel?: VoiceSel) => {
   const selected = sel ?? defaultVoice().sel;
   // Yerel Supertonic servisi Vercel'de yok: istemci boşuna sunucuya sormasın, doğrudan cihaz sesine geçsin.
-  if (isLocalVoice(selected.model, selected.voice)) return !isVercel;
+  if (isLocalVoice(selected.model, selected.voice)) return localVoiceAvailable();
   if (isEleven(selected.model)) return true;
   if (selected.model === BROWSER || aktifMock()) return false;
   const voices = providerVoices();
@@ -176,22 +199,35 @@ function plausible(s: Speech, text: string) {
 async function generateOnce(text: string, sel: VoiceSel, ctx: ElevenCtx): Promise<{ speech: Speech; method: 'speech' | 'chat' | 'elevenlabs' } | { error: string }> {
   if (isLocalVoice(sel.model, sel.voice)) {
     // Yerel TTS servisi (127.0.0.1:8788) yalnızca masaüstünde çalışır: Vercel'de hiç denenmez,
-    // yoksa 30 deneme x 500 ms bekleyip fonksiyonu kilitler.
-    if (isVercel) throw new Error('yerel TTS servisi bu ortamda yok');
-    const query = new URLSearchParams({ text, v: `${sel.model}:${sel.voice}`, speed: String(sel.speed) });
-    let response: Response | undefined;
-    for (let attempt = 0; attempt < 30; attempt++) {
-      try {
-        response = await fetch(`http://127.0.0.1:8788/api/tts?${query}`, { signal: AbortSignal.timeout(15_000) });
-        break;
-      } catch (error) {
-        if (attempt === 29) throw error;
-        await new Promise(resolve => setTimeout(resolve, 500));
-      }
+    // yoksa 30 deneme x 500 ms bekleyip fonksiyonu kilitler. Burada çalışmazsa bulut sesi denenir.
+    if (!localVoiceAvailable()) {
+      const bulut = cloudVoice([], sel.speed);
+      if (!bulut) throw new Error('yerel TTS servisi bu ortamda yok; bulut sesi de tanımlı değil');
+      console.warn(`[tts] ${sel.model}:${sel.voice} bu ortamda yok; bulut sesine geçildi (${bulut.model}:${bulut.voice})`);
+      return generateOnce(text, bulut, ctx);
     }
-    if (!response) throw new Error('yerel TTS servisine ulaşılamadı');
-    if (!response.ok) throw new Error(`yerel TTS HTTP ${response.status}`);
-    return { speech: { buf: Buffer.from(await response.arrayBuffer()), mime: 'audio/wav' }, method: 'speech' };
+    try {
+      const query = new URLSearchParams({ text, v: `${sel.model}:${sel.voice}`, speed: String(sel.speed) });
+      let response: Response | undefined;
+      for (let attempt = 0; attempt < 30; attempt++) {
+        try {
+          response = await fetch(`http://127.0.0.1:8788/api/tts?${query}`, { signal: AbortSignal.timeout(15_000) });
+          break;
+        } catch (error) {
+          if (attempt === 29) throw error;
+          await new Promise(resolve => setTimeout(resolve, 500));
+        }
+      }
+      if (!response) throw new Error('yerel TTS servisine ulaşılamadı');
+      if (!response.ok) throw new Error(`yerel TTS HTTP ${response.status}`);
+      return { speech: { buf: Buffer.from(await response.arrayBuffer()), mime: 'audio/wav' }, method: 'speech' };
+    } catch (error) {
+      // Yerel motor hata verdi: tarayıcı sesine düşmeden önce sunucudaki bulut sesini dene.
+      const bulut = cloudVoice([], sel.speed);
+      if (!bulut) throw error;
+      console.warn(`[tts] yerel ses başarısız (${String((error as Error)?.message || error)}); bulut sesine geçildi (${bulut.model}:${bulut.voice})`);
+      return generateOnce(text, bulut, ctx);
+    }
   }
   if (isEleven(sel.model)) {
     const buf = await elevenSpeak(text, sel.voice, sel.model, sel.speed, ctx);
@@ -241,8 +277,15 @@ function writeDisk(key: string, s: Speech) {
 
 export function synthesize(text: string, sel: VoiceSel, label = '', persist = false, ctx: ElevenCtx = {}): Promise<Speech | null> {
   if (!text.trim()) return Promise.resolve(null);
-  const local = isLocalVoice(sel.model, sel.voice);
-  if (local && isVercel) return Promise.resolve(null);
+  let local = isLocalVoice(sel.model, sel.voice);
+  // Yerel ses bu ortamda yoksa aynı metin en baştan bulut sesiyle üretilir (önbellek anahtarı da bulut sesidir).
+  if (local && !localVoiceAvailable()) {
+    const bulut = cloudVoice([], sel.speed);
+    if (!bulut) return Promise.resolve(null);
+    console.warn(`[tts] ${sel.model}:${sel.voice} bu ortamda yok; bulut sesine geçildi (${bulut.model}:${bulut.voice})`);
+    sel = bulut;
+    local = false;
+  }
   if (aktifMock() && !isEleven(sel.model) && !local) return Promise.resolve(null);
   if (!aktifApiKey() && !isEleven(sel.model) && !local) return Promise.resolve(null);
   if (isEleven(sel.model) && !elevenReady()) return Promise.resolve(null);

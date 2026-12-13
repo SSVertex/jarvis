@@ -19,7 +19,7 @@ import { bekciRouter, initBekci } from './bekci/index.js';
 import { initUltron, ultronRouter, ultronSesCoz } from './ultron/index.js';
 import { toplantiRouter } from './toplanti/index.js';
 import {
-  BROWSER, DEFAULT_RATE, clampRate, defaultVoice, isRoutedModel, loadCatalog, preview, providerVoices, synthesize, ttsEnabled, voiceId, warmOpening,
+  BROWSER, DEFAULT_RATE, clampRate, cloudVoice, defaultVoice, isRoutedModel, loadCatalog, preview, providerVoices, synthesize, ttsEnabled, voiceId, warmOpening,
   type VoiceSel,
 } from './tts.js';
 import { knownImageUrls, type PhotoMode } from './photos.js';
@@ -33,7 +33,7 @@ import { initLab, labNote, setLabRequest } from './lab.js';
 import { initNewsCenter, newsCenterRouter } from './newsCenter.js';
 import { advisorRouter, initAdvisor, kitapSohbetiNotu } from './bookAdvisor.js';
 import { elevenReady, isEleven } from './eleven.js';
-import { isLocalVoice, localVoices } from './localVoices.js';
+import { isLocalVoice, localVoiceAvailable, localVoices } from './localVoices.js';
 import { dataDir, isVercel } from './paths.js';
 import type { StoredMessage } from './types.js';
 
@@ -123,7 +123,8 @@ if (eskiState.voice && isEleven(eskiState.voice.model)) {
  */
 function validVoice(v: VoiceSel | undefined): v is VoiceSel {
   if (!v || typeof v.model !== 'string' || typeof v.voice !== 'string') return false;
-  if (isLocalVoice(v.model, v.voice)) return true;
+  // Yerel Supertonic sesi yalnızca masaüstünde çalışır: Vercel'de geçersiz sayılır, bulut sesine düşülür.
+  if (isLocalVoice(v.model, v.voice)) return localVoiceAvailable();
   if (v.model === BROWSER) return true;
   // ElevenLabs: anahtar varsa ve ses kimliği biçimi doğruysa (sesler hesaptan gelir, npm run voices'tan değil)
   if (isEleven(v.model)) return elevenReady() && /^[A-Za-z0-9]{8,40}$/.test(v.voice);
@@ -283,14 +284,15 @@ app.get('/api/voices', (_req, res) => {
     id, model, voice, label, provider, wpm,
     f0: f0?.length ? Math.round(f0.reduce((a, b) => a + b, 0) / f0.length) : null,
   }));
-  res.json({ voices: [...localVoices, ...list], current: currentVoice(), ultron: ultronVoice(), tested: loadCatalog().length });
+  // Yerel sesler Vercel'de listede görünmez: seçilse bile çalınamıyor.
+  res.json({ voices: [...(localVoiceAvailable() ? localVoices : []), ...list], current: currentVoice(), ultron: ultronVoice(), tested: loadCatalog().length });
 });
 
 app.get('/api/voices/preview', async (req, res) => {
   try {
     const [model, voice] = String(req.query.id || '').split(':');
     const sel = { model, voice, speed: DEFAULT_RATE };
-    if (isLocalVoice(model, voice)) {
+    if (isLocalVoice(model, voice) && localVoiceAvailable()) {
       const number = Number(voice.slice(-2));
       const samplePath = path.join(APP_ROOT, 'ses-ornekleri', `örnek-${number}.wav`);
       if (fs.existsSync(samplePath)) {
@@ -544,9 +546,15 @@ app.get('/api/tts', async (req, res) => {
     // sp: konuşan. ultron → Savaş Modu'nun Ultron sesi (Göz ve Konsey aynı profili kullanır).
     const sp = String(req.query.sp || '').toLowerCase();
     const spk = sp === 'ultron' || sp === 'war' || sp === 'ultron_war';
-    const varsayilan = spk ? ultronSesCoz() : currentVoice();
+    const varsayilan = (spk ? ultronSesCoz() : null) ?? currentVoice();
     const [model, voice] = String(req.query.v || '').split(':');
-    const sel: VoiceSel = model && voice ? { model, voice, speed: varsayilan.speed } : varsayilan;
+    let sel: VoiceSel = model && voice ? { model, voice, speed: varsayilan.speed } : varsayilan;
+    // İstemci yerel bir ses isteyebilir (eski cevap ya da eski ayar): bu ortamda çalışmıyorsa bulut sesine geç.
+    if (isLocalVoice(sel.model, sel.voice) && !localVoiceAvailable()) {
+      const bulut = cloudVoice([], varsayilan.speed);
+      if (bulut) { console.warn(`[tts] ${sel.model}:${sel.voice} bu ortamda yok; bulut sesine geçildi (${bulut.model}:${bulut.voice})`); sel = bulut; }
+      else return res.status(204).end();
+    }
     if (!validVoice(sel) || !ttsEnabled(sel)) return res.status(204).end();
     const label = req.query.i ? `sahne ${req.query.i}/${req.query.n ?? '?'}` : 'istek';
     // ElevenLabs: önceki/sonraki cümle bağlamı (tonlama cümleden cümleye kopmasın)

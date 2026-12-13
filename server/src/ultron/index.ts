@@ -10,8 +10,8 @@ import { dataDir, tmpGuvenliYol } from '../paths.js';
 import express, { Router } from 'express';
 import { ELEVEN_MODEL, elevenReady, elevenSpeak, elevenVoices } from '../eleven.js';
 import { aktifChatModel, aktifMock, aktifProvider, CHAT_MODEL, MOCK, routellmStream } from '../routellm.js';
-import { BROWSER, synthesize, ttsEnabled, type VoiceSel } from '../tts.js';
-import { LOCAL_VOICE_MODEL } from '../localVoices.js';
+import { BROWSER, cloudVoice, synthesize, ttsEnabled, type VoiceSel } from '../tts.js';
+import { isLocalVoice, LOCAL_VOICE_MODEL, localVoiceAvailable } from '../localVoices.js';
 import { anlat, niyet, type Konu, type LlmCagri } from './goz/anlatim.js';
 import { BOLGE, sehirBul } from './goz/cografya.js';
 import { ayar, evSehriAyarla, KATMAN, KATMAN_ADLARI, SAHNE, type Deprem, type KatmanAdi, type KatmanVeri, type Uydu } from './goz/katmanlar.js';
@@ -46,8 +46,19 @@ async function ultronSesBul() {
   } catch (e) { console.warn('[ultron] ses listesi alınamadı:', (e as Error).message); }
 }
 const ultronSes = (): VoiceSel | null => (ultronId && elevenReady() ? { model: process.env.ULTRON_VOICE_MODEL?.trim() || ELEVEN_MODEL, voice: ultronId, speed: 0.94 } : null);
-/** Ultron'un sesi: Ayarlar'daki seçim → ElevenLabs → yerel tok ses. Jarvis'in sesi hiç kullanılmaz. */
-export const ultronKonusmaSesi = (): VoiceSel => kullaniciUltronSesi() ?? ultronSes() ?? YEREL_ULTRON_SESI;
+/**
+ * Yerel tok ses Vercel'de çalışmaz. Orada bulut sesi (ElevenLabs → sağlayıcı)
+ * tercih edilir; hiç bulut sesi yoksa null döner ve istemci tarayıcıdaki Ultron profiline geçer.
+ */
+const yerelYaDaBulutUltronSesi = (): VoiceSel | null =>
+  localVoiceAvailable() ? YEREL_ULTRON_SESI : cloudVoice(['onyx', 'ash', 'echo'], 0.94);
+/** Ultron'un sesi: Ayarlar'daki seçim → ElevenLabs → yerel tok ses (yerelde) / bulut sesi (Vercel'de). Jarvis'in sesi hiç kullanılmaz. */
+export const ultronKonusmaSesi = (): VoiceSel | null => {
+  const secim = kullaniciUltronSesi();
+  // Eski ayarda kalmış yerel ses bu ortamda çalışmıyorsa yok sayılır.
+  if (secim && (!isLocalVoice(secim.model, secim.voice) || localVoiceAvailable())) return secim;
+  return ultronSes() ?? yerelYaDaBulutUltronSesi();
+};
 /** Savaş Modu'nun Ultron ses profili: Göz, Konsey ve /api/tts (sp=ultron) de bunu kullanır. */
 export const ultronSesCoz = ultronKonusmaSesi;
 
@@ -186,7 +197,7 @@ export function ultronRouter() {
     res.json({
       savas: acik('SAVAS_MODU_ENABLED'), goz: acik('ULTRON_EYE_ENABLED'), final: (process.env.ULTRON_FINAL || 'A').trim().toUpperCase() === 'B' ? 'B' : 'A',
       parola: process.env.ULTRON_KILL_PHRASE?.trim() || 'Protokol Friday', canli: process.env.SAVAS_MODU_LIVE === 'true', oran: (process.env.ULTRON_ASPECT || '16:9').trim(),
-      ses: { ultron: true, ultronAd: elevenSes ? ultronAd : 'Yerel tok ses (Supertonic)', ultronSes: ultronKonusmaSesi(), jarvis: !!sesSecimi('jarvis') }, ev: (await evBul())?.ad ?? null,
+      ses: { ultron: true, ultronAd: elevenSes ? ultronAd : localVoiceAvailable() ? 'Yerel tok ses (Supertonic)' : 'Bulut sesi', ultronSes: ultronKonusmaSesi(), jarvis: !!sesSecimi('jarvis') }, ev: (await evBul())?.ad ?? null,
       anahtar: { opensky: !!process.env.OPENSKY_CLIENT_ID?.trim(), firms: !!process.env.NASA_FIRMS_MAP_KEY?.trim() },
     });
   });
