@@ -20,6 +20,8 @@ export interface AppState {
   photoMode: 'haber' | 'video';
   tts: boolean;
   voice: VoiceSel;
+  /** Ultron'un ayrı saklanan sesi; yoksa sunucu varsayılanı */
+  ultronVoice?: VoiceSel | null;
   sfx: boolean;
   wake: WakeConfig;
   ui: UiMode;

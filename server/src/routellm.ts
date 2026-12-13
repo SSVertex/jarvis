@@ -3,7 +3,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import fs from 'node:fs';
 import path from 'node:path';
 import { saglayici, type Rol, type Saglayici, type SaglayiciId } from './providers.js';
-import { dataDir, tmpGuvenliYol } from './paths.js';
+import { dataDir } from './paths.js';
 import { envDegerleriYaz, envDosyaYolu } from './envFile.js';
 
 // Beyin ayarı: hangi sağlayıcı, hangi anahtar, hangi modeller. Kaynak sırası:
@@ -21,7 +21,7 @@ export interface BeyinAyari {
 }
 interface BeyinDosyasi extends Partial<BeyinAyari> { demo?: boolean; guncellendi?: string }
 
-export const BEYIN_DOSYA = tmpGuvenliYol(process.env.BEYIN_DOSYA, path.join(dataDir(), 'beyin.json'));
+export const BEYIN_DOSYA = process.env.BEYIN_DOSYA || path.join(dataDir(), 'beyin.json');
 
 export let PROVIDER: Saglayici = saglayici('abacus')!;
 export let BASE_URL = '';
@@ -233,7 +233,18 @@ const bekle = (ms: number) => new Promise(son => setTimeout(son, ms));
  */
 const YEDEK_MODELLER: Partial<Record<SaglayiciId, string[]>> = {
   gemini: ['gemini-3.5-flash', 'gemini-flash-lite-latest', 'gemini-3-flash-preview', 'gemini-flash-latest'],
+  // İstek sınırı (413) ya da kota (429) gelince daha yüksek limitli modele geç
+  groq: ['llama-3.3-70b-versatile', 'openai/gpt-oss-20b'],
+  openai: ['gpt-4.1-mini', 'gpt-4o-mini'],
+  anthropic: ['claude-haiku-4-5', 'claude-3-5-haiku-latest'],
 };
+
+/** İstek çok büyük (413) ya da limit aşıldı: bir sonraki adaya geçilir. */
+export const butceReddi = (status: number, govde: string) =>
+  status === 413 || (status === 400 && /token|limit|too (large|long)|maximum context|exceed/i.test(govde));
+
+const adayDevam = (status: number, govde: string) =>
+  status === 429 || status === 404 || butceReddi(status, govde) || tekrarDenenir(status);
 
 function adayModeller(istenen: string): string[] {
   const b = beyinBaglami();
@@ -261,12 +272,12 @@ export async function routellm<T = any>(path: string, body?: unknown, method = b
       }
       sonHata = text;
       sonKod = res.status;
-      if (res.status === 429 || res.status === 404) break;
+      if (res.status === 429 || res.status === 404 || butceReddi(res.status, text)) break;
       if (!tekrarDenenir(res.status) || deneme === 1) break;
       console.warn(`[beyin] model ${res.status}; 700 ms sonra yeniden denenecek`);
       await bekle(700);
     }
-    if (sonKod !== 429 && sonKod !== 404 && !tekrarDenenir(sonKod)) break;
+    if (!adayDevam(sonKod, sonHata)) break;
   }
   throw new RouteLLMError(sonKod, sonHata);
 }
@@ -315,13 +326,13 @@ export async function routellmStream(body: object, onContent?: (delta: string, f
       }
       sonHata = await res.text();
       sonKod = res.status;
-      if (res.status === 429 || res.status === 404 || !tekrarDenenir(res.status)) break;
+      if (res.status === 429 || res.status === 404 || butceReddi(res.status, sonHata) || !tekrarDenenir(res.status)) break;
       if (deneme === 1) break;
       console.warn(`[beyin] akış ${res.status}; 700 ms sonra yeniden denenecek`);
       await bekle(700);
     }
     if (oldu) break;
-    if (sonKod !== 429 && sonKod !== 404 && !tekrarDenenir(sonKod)) break;
+    if (!adayDevam(sonKod, sonHata)) break;
   }
   if (!res || !res.ok || !res.body) throw new RouteLLMError(sonKod || res?.status || 0, sonHata);
   const dec = new TextDecoder();

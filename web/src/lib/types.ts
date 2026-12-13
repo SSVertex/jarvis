@@ -64,7 +64,7 @@ export type ServerEvent =
   | { type: 'reply'; message: StoredMessage; origin: string }
   | { type: 'error'; error: string; origin: string }
   | { type: 'beyin' }
-  | { type: 'settings'; photoMode: 'haber' | 'video'; voice: VoiceSel; sfx: boolean; wake: WakeConfig; ui: UiMode; language: Language }
+  | { type: 'settings'; photoMode: 'haber' | 'video'; voice: VoiceSel; ultronVoice?: VoiceSel | null; sfx: boolean; wake: WakeConfig; ui: UiMode; language: Language }
   | { type: 'attention'; ms: number }
   | { type: 'attention_end' }
   | { type: 'wake'; at: number; greeting: { period: GreetingPeriod; text: string }; brief: boolean; sabah?: boolean; voice: VoiceSel; via: string }

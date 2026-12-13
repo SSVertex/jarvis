@@ -24,6 +24,8 @@ const KAYIT_DIZIN = path.join(dataDir(), 'ultron-kayit');
 const acik = (k: string, v = true) => (process.env[k] ?? String(v)).trim().toLowerCase() !== 'false';
 
 let jarvisSes: () => VoiceSel = () => ({ model: BROWSER, voice: 'tr', speed: 1.08 });
+/** Ayarlar'dan seçilen Ultron sesi (Jarvis'in seçiminden bağımsız); yoksa null */
+let kullaniciUltronSesi: () => VoiceSel | null = () => null;
 let ultronId: string | null = null;
 let ultronAd = '';
 // ElevenLabs anahtarı yokken de Ultron konuşabilsin. sample-11, yerel ses
@@ -44,7 +46,8 @@ async function ultronSesBul() {
   } catch (e) { console.warn('[ultron] ses listesi alınamadı:', (e as Error).message); }
 }
 const ultronSes = (): VoiceSel | null => (ultronId && elevenReady() ? { model: process.env.ULTRON_VOICE_MODEL?.trim() || ELEVEN_MODEL, voice: ultronId, speed: 0.94 } : null);
-const ultronKonusmaSesi = (): VoiceSel => ultronSes() ?? YEREL_ULTRON_SESI;
+/** Ultron'un sesi: Ayarlar'daki seçim → ElevenLabs → yerel tok ses. Jarvis'in sesi hiç kullanılmaz. */
+const ultronKonusmaSesi = (): VoiceSel => kullaniciUltronSesi() ?? ultronSes() ?? YEREL_ULTRON_SESI;
 
 // ---------------------------------------------------------------- A · Savaş Modu
 
@@ -164,8 +167,9 @@ const disari = (v: KatmanVeri) => ({ ...v, items: v.ad === 'deprem_tr' || v.ad =
 
 // ---------------------------------------------------------------- Router
 
-export function initUltron(o: { jarvisSes: () => VoiceSel }) {
+export function initUltron(o: { jarvisSes: () => VoiceSel; ultronSes?: () => VoiceSel | null }) {
   jarvisSes = o.jarvisSes;
+  kullaniciUltronSesi = o.ultronSes ?? (() => null);
   void ultronSesBul();
 }
 
@@ -180,7 +184,7 @@ export function ultronRouter() {
     res.json({
       savas: acik('SAVAS_MODU_ENABLED'), goz: acik('ULTRON_EYE_ENABLED'), final: (process.env.ULTRON_FINAL || 'A').trim().toUpperCase() === 'B' ? 'B' : 'A',
       parola: process.env.ULTRON_KILL_PHRASE?.trim() || 'Protokol Friday', canli: process.env.SAVAS_MODU_LIVE === 'true', oran: (process.env.ULTRON_ASPECT || '16:9').trim(),
-      ses: { ultron: true, ultronAd: elevenSes ? ultronAd : 'Yerel tok ses (Supertonic)', jarvis: !!sesSecimi('jarvis') }, ev: (await evBul())?.ad ?? null,
+      ses: { ultron: true, ultronAd: elevenSes ? ultronAd : 'Yerel tok ses (Supertonic)', ultronSes: ultronKonusmaSesi(), jarvis: !!sesSecimi('jarvis') }, ev: (await evBul())?.ad ?? null,
       anahtar: { opensky: !!process.env.OPENSKY_CLIENT_ID?.trim(), firms: !!process.env.NASA_FIRMS_MAP_KEY?.trim() },
     });
   });

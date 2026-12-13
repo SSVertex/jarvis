@@ -16,6 +16,8 @@ export interface KullaniciAyarlari {
   mesajlar: unknown[];
   photoMode: string;
   ses: VoiceSel | null;
+  /** Ultron'un sesi: Jarvis'in seçiminden ayrı saklanır */
+  ultronSes: VoiceSel | null;
   sfx: boolean | null;
   ui: string | null;
   wake: unknown;
@@ -62,7 +64,7 @@ function jsonYaz(m: Record<string, KullaniciAyarlari>) {
 }
 
 const bosAyar = (): KullaniciAyarlari => ({
-  mesajlar: [], photoMode: 'haber', ses: null, sfx: null, ui: null, wake: null,
+  mesajlar: [], photoMode: 'haber', ses: null, ultronSes: null, sfx: null, ui: null, wake: null,
   beyin: null, profil: '', hafiza: [], onay: 0, olusturuldu: new Date().toISOString(),
 });
 

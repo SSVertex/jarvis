@@ -53,6 +53,11 @@ class VoiceEngine {
   // ---- Tarayıcı sesi (çevrimdışı yedek): her cihazın kendi sesleri var, seçim cihazda saklanır ----
   get browserVoiceName() { return safeGet('jarvis.browserVoice'); }
   set browserVoiceName(v: string | null) { safeSet('jarvis.browserVoice', v); }
+  /** Ultron'un tarayıcı sesi Jarvis'inkinden ayrı saklanır (ikisi birbirinin sesini ezmez). */
+  get ultronBrowserVoiceName() { return safeGet('jarvis.ultronBrowserVoice'); }
+  set ultronBrowserVoiceName(v: string | null) { safeSet('jarvis.ultronBrowserVoice', v); }
+  /** Sunucudan gelen Ultron ses seçimi; yoksa sunucunun kendi Ultron sesi kullanılır */
+  ultronSel: VoiceSel | null = null;
   browserVoices(): SpeechSynthesisVoice[] {
     if (!('speechSynthesis' in window)) return [];
     const prefix = languageInfo(this.language).locale.toLowerCase().split('-')[0];
@@ -316,9 +321,11 @@ class VoiceEngine {
       const u = new SpeechSynthesisUtterance(text);
       u.lang = languageInfo(this.language).locale;
       const voices = this.browserVoices();
-      const chosen = this.browserVoiceName ? voices.find(v => v.name === this.browserVoiceName) : undefined;
       const kadin = tip === 'tr-kadin';
       const ultron = tip === 'ultron';
+      // Her karakterin kendi tarayıcı sesi: Ultron Jarvis'in seçimini, Jarvis Ultron'unkini kullanmaz.
+      const kayitli = ultron ? this.ultronBrowserVoiceName : this.browserVoiceName;
+      const chosen = kayitli ? voices.find(v => v.name === kayitli) : undefined;
       // sample-01…15: ses-örnekleri profili → cihazdaki 5 temel ses × 3 perde.
       const sample = /^sample-(0?[1-9]|1[0-5])$/.exec(tip ?? '');
       const no = sample ? Number(sample[1]) : 0;
@@ -328,7 +335,7 @@ class VoiceEngine {
       const preferred = kadin
         ? voices.find(v => /yelda|filiz|seda|female|kadın/i.test(v.name) && v.name !== this.browserVoiceName) || voices.find(v => v.name !== chosen?.name) || voices[0]
         : ultron
-          ? voices.find(v => /male|erkek|tolga|david|mark|george/i.test(v.name)) || chosen || voices[0]
+          ? chosen || voices.find(v => /male|erkek|tolga|david|mark|george|deep|derin/i.test(v.name)) || voices[0]
           : sample
             ? havuz[(no - 1) % havuz.length] || chosen || voices[0]
             : chosen || voices.find(v => /google|premium|enhanced/i.test(v.name)) || voices[0];
@@ -347,8 +354,33 @@ class VoiceEngine {
     });
   }
 
-  /** Ultron'un cihaz sesi: sunucu sesi yoksa derin perde + yavaş hız ile konuşur. */
-  speakUltron(text: string): Promise<void> {
+  /**
+   * Ultron konuşur. Sıra: seçili Ultron sesi (sunucu TTS) → sunucunun Ultron sesi
+   * (/api/ultron/konus: Ayarlar seçimi, ElevenLabs ya da yerel tok ses) → cihazdaki
+   * Ultron profili. Jarvis'in seçili sesi burada asla kullanılmaz.
+   */
+  async speakUltron(text: string, sel?: VoiceSel | null): Promise<void> {
+    this.stop();
+    const gen = this.gen;
+    const v = sel ?? this.ultronSel;
+    if (v && v.model !== 'browser' && this.serverTts) {
+      this.playRate = v.model.startsWith('eleven_') ? 1 : this.rate;
+      const url = await this.preload(text, v, undefined, undefined, true);
+      if (this.gen !== gen) return;
+      if (url && (await this.play(url))) return;
+    }
+    if (this.serverTts) {
+      try {
+        const r = await fetch(`/api/ultron/konus?metin=${encodeURIComponent(text.slice(0, 600))}`);
+        if (r.status === 200) {
+          const url = URL.createObjectURL(await r.blob());
+          if (this.gen !== gen) { URL.revokeObjectURL(url); return; }
+          this.playRate = this.rate;
+          if (await this.play(url)) return;
+        }
+      } catch { /* sunucu sesi yok: cihaz sesi */ }
+    }
+    if (this.gen !== gen) return;
     return this.speakDevice(text, 'ultron');
   }
 

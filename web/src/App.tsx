@@ -311,15 +311,11 @@ export default function App() {
   const flash = (t: string) => { setToast(t); setTimeout(() => setToast(null), 3200); };
   const announceDesktopAction = (text: string) => {
     flash(text);
-    if (voiceSel) {
-      voice.rate = voiceSel.speed;
-      voice.beginReply();
-      void voice.speak(text, voiceSel);
-    } else if ('speechSynthesis' in window) {
-      const utterance = new SpeechSynthesisUtterance(text);
-      utterance.lang = 'tr-TR';
-      speechSynthesis.speak(utterance);
-    }
+    // Her zaman seçili ses: seçim yoksa VoiceEngine kendi tarayıcı sesine düşer.
+    // Doğrudan speechSynthesis'e gitmek rastgele bir varsayılan ses kullanıyordu.
+    voice.rate = voiceSel?.speed ?? voice.rate;
+    voice.beginReply();
+    void voice.speak(text, voiceSel ?? undefined);
   };
 
   // Best-effort startup initialization. The packaged Edge app uses an isolated
@@ -686,6 +682,7 @@ export default function App() {
     voice.serverTts = s.tts;
     voice.sfx = s.sfx;
     voice.rate = s.voice.speed;
+    voice.ultronSel = s.ultronVoice ?? null;
     setVoiceSel(s.voice);
     setSfxOn(s.sfx);
     setWake(s.wake);
@@ -729,7 +726,7 @@ export default function App() {
       if (e.type === 'beyin') {
         getState().then(s => {
           setMock(s.mock); setBeyin(s.beyin); setServerStt(s.stt ?? true);
-          voice.serverTts = s.tts; setVoiceSel(s.voice);
+          voice.serverTts = s.tts; setVoiceSel(s.voice); voice.ultronSel = s.ultronVoice ?? null;
           setModel(null);
         }).catch(() => {});
         getDashboard().then(d => { setDash(d); setDashTried(true); }).catch(() => {});
@@ -860,6 +857,8 @@ export default function App() {
           if (e.ui) setUi(e.ui);
           setMode(e.photoMode);
           setVoiceSel(e.voice);
+          voice.rate = e.voice.speed;
+          voice.ultronSel = e.ultronVoice ?? voice.ultronSel;
           setSfxOn(e.sfx);
           voice.sfx = e.sfx;
           // Yeni ses bir SONRAKİ cevaptan geçerli (oynatıcı her cevabın başında sabitler).
@@ -1288,19 +1287,32 @@ export default function App() {
 
           setInterim(current => current || 'anlıyorum…');
           sttController = new AbortController();
-          void stt(blob, sttController.signal).then(text => {
+          // Sunucu STT boş dönerse ya da hata verirse tarayıcının SpeechRecognition
+          // sonucunu kısa süre bekle (final sonuç sunucu yanıtından sonra geliyor).
+          const tarayiciMetniBekle = async () => {
+            for (let i = 0; i < 6 && !settled; i++) {
+              const gec = (browserFinalText || transcriptSignal.text).trim();
+              if (gec) return gec;
+              await new Promise(r => setTimeout(r, 250));
+            }
+            return (browserFinalText || transcriptSignal.text).trim();
+          };
+          void stt(blob, sttController.signal).then(async text => {
             const cleaned = text.trim();
             if (cleaned) {
               accept(cleaned, manualStop);
-            } else if (fallbackText) {
-              accept(fallbackText, manualStop);
-            } else {
-              finishIdle('Sizi duyamadım efendim.');
+              return;
             }
-          }).catch(error => {
+            const gec = await tarayiciMetniBekle();
+            if (settled) return;
+            if (gec) accept(gec, manualStop);
+            else finishIdle('Sizi duyamadım efendim.');
+          }).catch(async error => {
             if (sttController?.signal.aborted || settled) return;
-            if (fallbackText) {
-              accept(fallbackText, manualStop);
+            const gec = await tarayiciMetniBekle();
+            if (settled) return;
+            if (gec) {
+              accept(gec, manualStop);
               return;
             }
             sttError = error instanceof Error ? error.message : 'sunucu STT başarısız';

@@ -8,6 +8,9 @@ export { STT_MODEL };
 export const sttVar = () => !aktifMock() && !!aktifProvider().stt && !!aktifSttModel();
 // Sağlayıcının yeteneği biliniyorsa doğrudan o yol; Abacus'ta /audio/transcriptions yok, ilk denemede öğrenilir
 let transcriptionsEndpoint: boolean | null = null;
+/** Kabul edilen ses içeriği biçimi (0-4); -1 = henüz denenmedi */
+let calisanBicim = -1;
+beyinDinle(() => { calisanBicim = -1; });
 beyinDinle(() => { transcriptionsEndpoint = aktifProvider().stt === 'transcriptions' ? true : aktifProvider().stt === 'chat-audio' ? false : null; });
 // Do not spend a request timeout probing an endpoint the selected provider does
 // not implement. Browser Web Speech is raced client-side as the low-latency
@@ -87,19 +90,47 @@ export async function transcribe(audio: Buffer, mime: string, baglam: string[] =
     transcriptionsEndpoint = false;
   }
 
-  const timeout = AbortSignal.timeout(AUDIO_CHAT_TIMEOUT_MS);
-  const resp = await routellm<ChatResponse>('/chat/completions', {
-    model: aktifSttModel(),
-    messages: [
-      {
-        role: 'user',
-        content: [
-          { type: 'input_audio', input_audio: { data: audio.toString('base64'), format } },
-          { type: 'text', text: sttIstemi(baglam) },
-        ],
-      },
-    ],
-  }, 'POST', signal ? AbortSignal.any([signal, timeout]) : timeout);
+  // Sağlayıcı kapıları ses parçasını farklı biçimde bekliyor: bazıları OpenAI'nin
+  // `input_audio` parçasını kabul eder, bazıları içerik dizisinde metnin önce gelmesini,
+  // bazıları `audio_url` (data URL) biçimini ister. Yanlış biçimde kapı 400 döner:
+  // "'messages.0' : for 'role:user' the following must be satisfied…".
+  // Çalışan biçim hatırlanır; sonraki istekler doğrudan onunla başlar.
+  const sekizli = audio.toString('base64');
+  const dataUrl = `data:audio/${format};base64,${sekizli}`;
+  const talimat = sttIstemi(baglam);
+  const bicimler: any[][] = [
+    [{ type: 'text', text: talimat }, { type: 'input_audio', input_audio: { data: sekizli, format } }],
+    [{ type: 'input_audio', input_audio: { data: sekizli, format } }, { type: 'text', text: talimat }],
+    [{ type: 'text', text: talimat }, { type: 'audio_url', audio_url: { url: dataUrl } }],
+    [{ type: 'audio_url', audio_url: { url: dataUrl } }, { type: 'text', text: talimat }],
+    [{ type: 'text', text: talimat }, { type: 'image_url', image_url: { url: dataUrl } }],
+  ];
+  const sirali = calisanBicim >= 0
+    ? [calisanBicim, ...bicimler.map((_, i) => i).filter(i => i !== calisanBicim)]
+    : bicimler.map((_, i) => i);
+  let resp: ChatResponse | null = null;
+  let sonHata = '';
+  const basladi = Date.now();
+  for (const i of sirali) {
+    const kalan = AUDIO_CHAT_TIMEOUT_MS - (Date.now() - basladi);
+    if (kalan < 400) break;
+    const timeout = AbortSignal.timeout(Math.max(900, kalan));
+    try {
+      resp = await routellm<ChatResponse>('/chat/completions', {
+        model: aktifSttModel(),
+        messages: [{ role: 'user', content: bicimler[i] }],
+      }, 'POST', signal ? AbortSignal.any([signal, timeout]) : timeout);
+      calisanBicim = i;
+      break;
+    } catch (e) {
+      const hata = e as { status?: number; message?: string };
+      // Biçim reddi (400/415/422) ise bir sonraki biçim denenir; ağ/kota hatası ise durulur
+      if (hata.status && ![400, 413, 415, 422].includes(hata.status)) throw e;
+      sonHata = String(hata.message ?? e);
+      console.warn(`[stt] biçim ${i} reddedildi: ${sonHata.slice(0, 90)}`);
+    }
+  }
+  if (!resp) throw new Error(`ses tanıma biçimi kabul edilmedi: ${sonHata.slice(0, 120) || 'yanıt yok'}`);
   const raw = String(resp.choices?.[0]?.message?.content ?? '').trim();
   // Model bazen {"text": "..."} biçiminde dönüyor
   let text = (/^\{\s*"(?:text|transcript(?:ion)?)"\s*:\s*"([\s\S]*)"\s*\}$/.exec(raw)?.[1] ?? raw).replace(/^["“]|["”]$/g, '').trim();

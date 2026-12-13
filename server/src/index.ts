@@ -102,6 +102,8 @@ const state = {
   lastClient: null as string | null,
   get voice(): VoiceSel | undefined { return aktifAyar().ses || undefined; },
   set voice(v: VoiceSel | undefined) { aktifAyar().ses = v ?? null; },
+  get ultronSes(): VoiceSel | null { return aktifAyar().ultronSes ?? null; },
+  set ultronSes(v: VoiceSel | null) { aktifAyar().ultronSes = v; },
   get sfx(): boolean | undefined { return aktifAyar().sfx ?? undefined; },
   set sfx(v: boolean | undefined) { aktifAyar().sfx = v ?? null; },
   get wake(): WakeConfig | undefined { return (aktifAyar().wake as WakeConfig) || undefined; },
@@ -133,6 +135,8 @@ function validVoice(v: VoiceSel | undefined): v is VoiceSel {
 if (state.voice && !validVoice(state.voice)) console.warn(`[tts] Kayıtlı ses bu beyinde yok (${voiceId(state.voice)}); varsayılan ses kullanılıyor.`);
 /** Kayıtlı ses silinmez: başka beyne geçip dönünce seçim geri gelir. */
 const currentVoice = (): VoiceSel => (validVoice(state.voice) ? state.voice : defaultVoice().sel);
+/** Ultron'un sesi Jarvis'inkinden ayrı saklanır; seçilmediyse sağlayıcı varsayılanı kullanılır. */
+const ultronVoice = (): VoiceSel | null => (validVoice(state.ultronSes ?? undefined) ? state.ultronSes : null);
 const sfx = () => state.sfx ?? true;
 const wakeCfg = (): WakeConfig => mergeWake(DEFAULT_WAKE, state.wake ?? {});
 
@@ -159,7 +163,7 @@ initHome(broadcast);
 initLab(broadcast);
 initGok(broadcast);
 initBekci(broadcast);
-initUltron({ jarvisSes: () => currentVoice() });
+initUltron({ jarvisSes: () => currentVoice(), ultronSes: () => ultronVoice() });
 initNewsCenter(broadcast);
 initAdvisor(broadcast);
 initLibrary(broadcast);
@@ -208,7 +212,7 @@ app.get('/api/events', (req, res) => {
 });
 
 const uiMode = () => state.ui ?? 'mark1';
-const settingsEvent = () => ({ type: 'settings', photoMode: state.photoMode, voice: currentVoice(), sfx: sfx(), wake: wakeCfg(), ui: uiMode(), language: state.language });
+const settingsEvent = () => ({ type: 'settings', photoMode: state.photoMode, voice: currentVoice(), ultronVoice: ultronVoice(), sfx: sfx(), wake: wakeCfg(), ui: uiMode(), language: state.language });
 /** Beyin (sağlayıcı/anahtar) değişti: sesi tazele, istemcilere haber ver. Anahtarlar ve Beyin sekmeleri aynı işi yapar. */
 const beyinDegisti = () => {
   const v = currentVoice();
@@ -236,6 +240,7 @@ app.get('/api/state', (_req, res) => {
     language: state.language,
     tts: ttsEnabled(currentVoice()),
     voice: currentVoice(),
+    ultronVoice: ultronVoice(),
     sfx: sfx(),
     wake: wakeCfg(),
     ui: uiMode(),
@@ -276,7 +281,7 @@ app.get('/api/voices', (_req, res) => {
     id, model, voice, label, provider, wpm,
     f0: f0?.length ? Math.round(f0.reduce((a, b) => a + b, 0) / f0.length) : null,
   }));
-  res.json({ voices: [...localVoices, ...list], current: currentVoice(), tested: loadCatalog().length });
+  res.json({ voices: [...localVoices, ...list], current: currentVoice(), ultron: ultronVoice(), tested: loadCatalog().length });
 });
 
 app.get('/api/voices/preview', async (req, res) => {
@@ -322,6 +327,14 @@ app.post('/api/settings', (req, res) => {
       warmOpening(sel).catch(() => {});
       warmGreetings(sel);
     }
+  }
+  // Ultron'un sesi ayrı kaydedilir: Jarvis'in seçimi Ultron'u, Ultron'unki Jarvis'i değiştirmez.
+  if (req.body.ultronVoice) {
+    const u: any = req.body.ultronVoice;
+    const sel: VoiceSel = { model: String(u.model ?? ''), voice: String(u.voice ?? ''), speed: clampRate(Number(u.speed ?? 0.94)) };
+    if (sel.model !== BROWSER && !validVoice(sel)) return res.status(400).json({ error: 'Ultron için seçilen ses doğrulanmış listede yok' });
+    state.ultronSes = sel;
+    console.log(`[tts] Ultron sesi: ${voiceId(sel)} · hız ${sel.speed}`);
   }
   if (req.body.wake) {
     const before = JSON.stringify(wakeCfg().greetings);
@@ -511,8 +524,11 @@ app.post('/api/chat', async (req, res) => {
       : /fetch failed|network|abort|timeout|ETIMEDOUT/i.test(String(e?.message || e))
         ? hataCumlesi(null)
         : String(e?.message || e);
-    broadcast({ type: 'error', error: mesaj, origin: client });
-    res.status(502).json({ error: mesaj });
+    // İstek sınırı: teknik 413 yerine açık Türkçe cümle, 502 yerine 200 (akış çökmesin).
+    const sinir = e instanceof RouteLLMError && (e.status === 413 || /token|limit|too (large|long)|maximum context|exceed/i.test(e.body));
+    const son = sinir ? 'Bu soru için gereken bağlam modelin istek sınırını aşıyor efendim. Soruyu kısaltıp yeniden deneyin.' : mesaj;
+    broadcast({ type: 'error', error: son, origin: client });
+    res.status(200).json({ ok: false, error: son });
   } finally {
     busy = false;
     setLabRequest(null);
@@ -554,8 +570,10 @@ app.post('/api/stt', express.raw({ type: ['audio/*', 'application/octet-stream']
     console.log(`[stt] ${r.model} · ${mime.split(';')[0]} · ${Math.round(req.body.length / 1024)} KB · ${r.ms} ms · "${r.text.slice(0, 60)}"`);
     res.json(r);
   } catch (e: any) {
-    console.warn(`[stt] ${STT_MODEL} başarısız: ${String(e?.message || e).slice(0, 120)}`);
-    if (!res.destroyed) res.status(502).json({ error: 'ses yazıya çevrilemedi' });
+    console.warn(`[stt] ${STT_MODEL} başarısız: ${String(e?.message || e).slice(0, 160)}`);
+    // 502 sohbet akışını çökertiyordu: istemci boş metin görüp tarayıcının
+    // SpeechRecognition yedeğine düşer (200 + boş metin + "tarayici: true").
+    if (!res.destroyed) res.status(200).json({ text: '', tarayici: true, error: 'ses yazıya çevrilemedi' });
   }
 });
 
