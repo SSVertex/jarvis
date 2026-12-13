@@ -6,7 +6,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { dataDir } from '../paths.js';
+import { dataDir, tmpGuvenliYol } from '../paths.js';
 import express, { Router } from 'express';
 import { ELEVEN_MODEL, elevenReady, elevenSpeak, elevenVoices } from '../eleven.js';
 import { aktifChatModel, aktifMock, aktifProvider, CHAT_MODEL, MOCK, routellmStream } from '../routellm.js';
@@ -19,7 +19,7 @@ import { cevreOzeti, dunyaOzeti, enTehlikeliYer, turkiyeOzeti, uyduAdi, uyduKonu
 
 // Re-generated Ultron audio is mutable user data; never write into the
 // packaged/read-only scenes tree (PyInstaller --onefile extracts there).
-const SES_DIZIN = process.env.ULTRON_AUDIO_DIR || path.join(dataDir(), 'ultron-audio');
+const SES_DIZIN = tmpGuvenliYol(process.env.ULTRON_AUDIO_DIR, path.join(dataDir(), 'ultron-audio'));
 const KAYIT_DIZIN = path.join(dataDir(), 'ultron-kayit');
 const acik = (k: string, v = true) => (process.env[k] ?? String(v)).trim().toLowerCase() !== 'false';
 

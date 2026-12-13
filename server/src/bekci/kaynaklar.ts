@@ -4,9 +4,9 @@
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
-import { dataDir } from '../paths.js';
+import { dataDir, tmpGuvenliYol } from '../paths.js';
 
-export const VERI = process.env.BEKCI_DATA || path.join(dataDir(), 'bekci');
+export const VERI = tmpGuvenliYol(process.env.BEKCI_DATA, path.join(dataDir(), 'bekci'));
 
 type F = typeof fetch;
 

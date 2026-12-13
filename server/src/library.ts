@@ -5,11 +5,11 @@ import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { Router, type Request, type Response } from 'express';
-import { dataDir } from './paths.js';
+import { dataDir, tmpGuvenliYol } from './paths.js';
 import { aktifChatModel, aktifMock, aktifVisionModel, CHAT_MODEL, MOCK, VISION_MODEL, routellm, type ChatResponse } from './routellm.js';
 
 // KITAPLIK_DATA: testte geçici klasör (gerçek kitaplık bozulmasın)
-const DATA = process.env.KITAPLIK_DATA || dataDir();
+const DATA = tmpGuvenliYol(process.env.KITAPLIK_DATA, dataDir());
 const FILE = path.join(DATA, 'kitaplik.json');
 const COVERS = path.join(DATA, 'kapaklar');
 

@@ -3,9 +3,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import dotenv from 'dotenv';
+import { dataDir, isVercel, tmpGuvenliYol } from './paths.js';
 
 /** Yönetilen ayar dosyası (masaüstü uygulaması JarvisData/.env verir, kaynak sürümde server/.env) */
 export function envDosyaYolu(): string {
+  // Vercel'de proje klasörü salt okunur: .env yalnızca /tmp/jarvis-data altında yazılır.
+  if (isVercel) return tmpGuvenliYol(process.env.JARVIS_ENV_FILE, path.join(dataDir(), '.env'));
   return process.env.JARVIS_ENV_FILE || path.resolve(process.cwd(), '.env');
 }
 

@@ -8,7 +8,7 @@ import { createRequire } from 'node:module';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { NextFunction, Request, Response } from 'express';
-import { dataDir } from './paths.js';
+import { dataDir, isVercel, tmpGuvenliYol } from './paths.js';
 import type { BeyinAyari } from './routellm.js';
 import type { VoiceSel } from './tts.js';
 
@@ -27,7 +27,8 @@ export interface KullaniciAyarlari {
 }
 
 const COOKIE = 'jarvis_uid';
-const DB_YOLU = process.env.JARVIS_DB || path.join(dataDir(), 'jarvis.db');
+// Vercel'de /var/task salt okunur: yol /tmp/jarvis-data altına taşınır.
+const DB_YOLU = tmpGuvenliYol(process.env.JARVIS_DB, path.join(dataDir(), 'jarvis.db'));
 const SECRET = process.env.SERVER_SECRET || '';
 
 let db: any = null;
@@ -51,8 +52,13 @@ function jsonOku(): Record<string, KullaniciAyarlari> {
   try { return JSON.parse(fs.readFileSync(JSON_YOLU, 'utf8')); } catch { return {}; }
 }
 function jsonYaz(m: Record<string, KullaniciAyarlari>) {
-  fs.mkdirSync(path.dirname(JSON_YOLU), { recursive: true });
-  fs.writeFileSync(JSON_YOLU, JSON.stringify(m, null, 2));
+  try {
+    fs.mkdirSync(path.dirname(JSON_YOLU), { recursive: true });
+    fs.writeFileSync(JSON_YOLU, JSON.stringify(m, null, 2));
+  } catch (e) {
+    // Vercel'de /tmp dışı yazma hatası sunucuyu düşürmesin.
+    console.warn('[kullanici] JSON yedeğine yazılamadı:', (e as Error).message);
+  }
 }
 
 const bosAyar = (): KullaniciAyarlari => ({
@@ -119,7 +125,7 @@ export function kullaniciMiddleware(req: Request, res: Response, next: NextFunct
     id = SECRET ? randomUUID() : 'yerel';
     if (SECRET) {
       const deger = `${id}.${imzala(id)}`;
-      const secure = req.headers['x-forwarded-proto'] === 'https' || req.protocol === 'https';
+      const secure = req.headers['x-forwarded-proto'] === 'https' || req.protocol === 'https' || isVercel;
       res.appendHeader('Set-Cookie',
         `${COOKIE}=${encodeURIComponent(deger)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${60 * 60 * 24 * 365}${secure ? '; Secure' : ''}`);
     }

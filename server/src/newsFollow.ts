@@ -4,10 +4,10 @@
 // bile ekranda "SON GELİŞME" uyarısı çıkar. Takip 7 gün sonra kendiliğinden biter.
 import fs from 'node:fs';
 import path from 'node:path';
-import { dataDir } from './paths.js';
+import { dataDir, tmpGuvenliYol } from './paths.js';
 import { kokBenzerligi, type Kume } from './newsCluster.js';
 
-const DOSYA = process.env.HABER_TAKIP || path.join(dataDir(), 'haber-takip.json');
+const DOSYA = tmpGuvenliYol(process.env.HABER_TAKIP, path.join(dataDir(), 'haber-takip.json'));
 const SURE_GUN = 7;
 /** Bu kadar benzer kökleri olan küme aynı olayın gelişmesi sayılır */
 export const TAKIP_BENZERLIK = 0.5;

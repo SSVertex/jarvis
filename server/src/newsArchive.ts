@@ -3,10 +3,10 @@
 // analizin (karşılaştırma, iddia kontrolü, sorular) yeniden model çağrısı olmadan açılması. 90 günden eskisi silinir.
 import fs from 'node:fs';
 import path from 'node:path';
-import { dataDir } from './paths.js';
+import { dataDir, tmpGuvenliYol } from './paths.js';
 import { kokBenzerligi, type Kume } from './newsCluster.js';
 
-const DIR = process.env.HABER_ARSIV || path.join(dataDir(), 'haber-arsivi');
+const DIR = tmpGuvenliYol(process.env.HABER_ARSIV, path.join(dataDir(), 'haber-arsivi'));
 const SAKLA_GUN = 90;
 
 export interface ArsivKaynak { ad: string; baslik: string; ozet: string; url: string; saat: string; metin?: string | null }

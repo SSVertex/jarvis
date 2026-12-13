@@ -10,11 +10,11 @@ import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { Router } from 'express';
-import { dataDir } from './paths.js';
+import { dataDir, tmpGuvenliYol } from './paths.js';
 
 const API = (process.env.ASTROMETRY_URL || 'https://nova.astrometry.net').replace(/\/+$/, '');
 const anahtar = () => process.env.ASTROMETRY_API_KEY?.trim() || '';
-const ONBELLEK = process.env.GOK_ONBELLEK || path.join(dataDir(), 'gok');
+const ONBELLEK = tmpGuvenliYol(process.env.GOK_ONBELLEK, path.join(dataDir(), 'gok'));
 /** Bir çözüm en fazla bu kadar beklenir (nova kuyruğu yoğunsa dakikalar sürebilir) */
 const ZAMAN_ASIMI = Number(process.env.ASTROMETRY_TIMEOUT_MS || 6 * 60_000);
 

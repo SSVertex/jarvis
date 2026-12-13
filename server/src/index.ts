@@ -33,15 +33,16 @@ import { initNewsCenter, newsCenterRouter } from './newsCenter.js';
 import { advisorRouter, initAdvisor, kitapSohbetiNotu } from './bookAdvisor.js';
 import { elevenReady, isEleven } from './eleven.js';
 import { isLocalVoice, localVoices } from './localVoices.js';
+import { dataDir, isVercel } from './paths.js';
 import type { StoredMessage } from './types.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT || 8787);
 // Web modu: HOST ortam değişkeniyle (varsayılan 0.0.0.0) herkese açık sunulur.
 const HOST = process.env.HOST || '0.0.0.0';
-const DATA_DIR = process.env.JARVIS_DATA_DIR || path.join(__dirname, '..', 'data');
-const APP_ROOT = process.env.JARVIS_APP_ROOT || path.join(__dirname, '..', '..');
+const DATA_DIR = dataDir();
 const DATA_FILE = path.join(DATA_DIR, 'state.json');
+const APP_ROOT = process.env.JARVIS_APP_ROOT || path.join(__dirname, '..', '..');
 
 // ---------- Kalıcı durum (tek konuşma, tüm cihazlarda ortak) ----------
 interface State {
@@ -555,16 +556,20 @@ app.get('/api/img', async (req, res) => {
 
 // Üretim: derlenmiş arayüzü aynı porttan sun (HOST ile her arayüze açılır)
 const dist = path.join(APP_ROOT, 'web', 'dist');
-if (fs.existsSync(dist)) {
+if (!isVercel && fs.existsSync(dist)) {
   app.use(express.static(dist));
   app.get(/^(?!\/api).*/, (_req, res) => res.sendFile(path.join(dist, 'index.html')));
 }
 
-app.listen(PORT, HOST, () => {
+export default app;
+
+if (!isVercel) {
+  app.listen(PORT, HOST, () => {
   const v = currentVoice();
   console.log(`Jarvis sunucusu: http://${HOST}:${PORT}  ${aktifMock() ? '(DEMO MODU — beyin yok; Ayarlar → Beyin)' : `(beyin: ${aktifProvider().ad} · ${aktifChatModel()})`}`);
   console.log(`[tts] seslendiren: ${voiceId(v)} · STT: ${STT_MODEL || 'tarayıcı'}`);
   if (aktifProvider().tts === 'chat-audio' && !aktifMock() && !providerVoices().length) console.warn('[tts] Doğrulanmış ses kataloğu yok: `npm run voices` çalıştırın.');
   warmOpening(v).catch(e => console.warn('Açılış sesi hazırlanamadı:', e));
   warmGreetings(v);
-});
+  });
+}

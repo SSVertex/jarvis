@@ -3,7 +3,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import fs from 'node:fs';
 import path from 'node:path';
 import { saglayici, type Rol, type Saglayici, type SaglayiciId } from './providers.js';
-import { dataDir } from './paths.js';
+import { dataDir, tmpGuvenliYol } from './paths.js';
 import { envDegerleriYaz, envDosyaYolu } from './envFile.js';
 
 // Beyin ayarı: hangi sağlayıcı, hangi anahtar, hangi modeller. Kaynak sırası:
@@ -21,7 +21,7 @@ export interface BeyinAyari {
 }
 interface BeyinDosyasi extends Partial<BeyinAyari> { demo?: boolean; guncellendi?: string }
 
-export const BEYIN_DOSYA = process.env.BEYIN_DOSYA || path.join(dataDir(), 'beyin.json');
+export const BEYIN_DOSYA = tmpGuvenliYol(process.env.BEYIN_DOSYA, path.join(dataDir(), 'beyin.json'));
 
 export let PROVIDER: Saglayici = saglayici('abacus')!;
 export let BASE_URL = '';
